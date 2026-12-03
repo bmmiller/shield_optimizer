@@ -180,9 +180,10 @@ GitHub's **Sync fork** button works too when nothing conflicts, but it can't fix
 Don't push upstream's tags to this fork (`git push --tags` after fetching them): pushing a
 `v2-*` or `mobile-v*` tag would start upstream's release workflows here.
 
-Upstream's own workflows also run in this fork on pushes to `main`. The release ones
-(*v2 release*, *Mobile Play release*, *Mobile Play promote*) need upstream's secrets and fail
-here; disable them under **Actions** if the failures bother you.
+Upstream's workflow files stay in `.github/workflows/` so merges stay clean, but only *Docker*
+is enabled in this fork: upstream's tests and release workflows are disabled under **Actions**
+(they test the desktop and Android apps, and the release ones need upstream's secrets). A
+workflow upstream adds later starts out enabled; disable it there too.
 
 ## Building the image yourself
 
