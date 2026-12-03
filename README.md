@@ -5,6 +5,14 @@ computer as a remote, manage TV apps, switch launchers, adjust settings and chec
 over Wi-Fi.
 Works on **Nvidia Shield TV, Onn 4K Pro, Chromecast with Google TV, Google TV Streamer** and other
 Android TV devices. Fire TV is not supported.
+<br>
+
+> [!CAUTION]
+> $\color{red}\textbf{This repository is for my personal use only.}$
+>
+> $\color{red}\textbf{It is not distributed in any way that violates the license of the original project.}$
+>
+> **The original project is [bryanroscoe/shield_optimizer](https://github.com/bryanroscoe/shield_optimizer).**
 
 ## ATV Optimizer for Android
 
