@@ -1,10 +1,10 @@
 # ATV Optimizer
 
-**Manage your Android TV from your phone.** ATV Optimizer for Android lets you use your phone
-as a remote, manage TV apps, switch launchers, adjust settings and check device health over Wi-Fi.
-No computer needed.
+**Manage your Android TV from your browser.** ATV Optimizer lets you use your phone, tablet or
+computer as a remote, manage TV apps, switch launchers, adjust settings and check device health
+over Wi-Fi.
 Works on **Nvidia Shield TV, Onn 4K Pro, Chromecast with Google TV, Google TV Streamer** and other
-Android TV devices. The mobile app does not support Fire TV.
+Android TV devices. Fire TV is not supported.
 
 ## ATV Optimizer for Android
 
