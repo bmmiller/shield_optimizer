@@ -6,6 +6,7 @@
   import ReleaseNotes from "$lib/components/ReleaseNotes.svelte";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
   import WebVersions from "$lib/components/WebVersions.svelte";
+  import SignOut from "$lib/components/SignOut.svelte";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
@@ -635,6 +636,7 @@
         </a>
       </div>
       <ThemeToggle />
+      {#if import.meta.env.VITE_WEB === "1"}<SignOut />{/if}
     </div>
   </header>
   <main>
