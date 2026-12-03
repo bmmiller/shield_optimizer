@@ -1,0 +1,344 @@
+/* Docker web app only (loaded by +layout.ts when VITE_WEB=1): layout for
+   phones and small tablets. The desktop app has a 720px minimum window, so
+   its screens were never laid out narrower than that.
+
+   Kept in this one file, rather than in each component, so upstream changes
+   merge without conflicts. Component styles are scoped by Svelte and load in
+   an order this file can't rely on, so rules here use !important. */
+
+/* iOS Safari enlarges text on its own in landscape. */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (max-width: 700px) {
+  /* iOS zooms the page into any field under 16px when it gets focus. */
+  .app input:not([type="checkbox"]):not([type="radio"]),
+  .app select,
+  .app textarea {
+    font-size: 16px !important;
+  }
+
+  /* ---- Page frame ---- */
+  .app header {
+    padding: 0.6rem 0.9rem !important;
+    gap: 0.5rem !important;
+  }
+  .app header .brand {
+    flex-wrap: wrap !important;
+    white-space: normal !important;
+    row-gap: 0.2rem !important;
+  }
+  .app header .header-right {
+    width: 100% !important;
+    gap: 0.5rem !important;
+    justify-content: space-between !important;
+  }
+  .app header nav {
+    flex: 1 1 100% !important;
+    gap: 0.25rem !important;
+    justify-content: space-between !important;
+  }
+  .app header nav a {
+    flex: 1 1 0 !important;
+    text-align: center !important;
+    padding: 0.45rem 0.3rem !important;
+  }
+  .app > main {
+    padding: 1rem 0.75rem !important;
+  }
+  .app > footer {
+    padding: 0.6rem 0.75rem !important;
+  }
+
+  /* Header version line (WebVersions.svelte) on its own row. */
+  .app header .web-versions {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 0.25rem 0.5rem !important;
+    flex: 1 1 100% !important;
+  }
+  .app header .web-versions .label {
+    font-size: 0.9rem !important;
+  }
+
+  /* ---- Device list ---- */
+  .device-row {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) auto !important;
+    grid-template-areas:
+      "icon main go"
+      "actions actions actions" !important;
+    gap: 0.6rem 0.75rem !important;
+    padding: 0.8rem !important;
+  }
+  .device-row > .device-icon {
+    grid-area: icon !important;
+    width: 2.4rem !important;
+    height: 2.4rem !important;
+  }
+  .device-row > .device-main {
+    grid-area: main !important;
+  }
+  .device-row > .device-go {
+    grid-area: go !important;
+    margin-left: 0 !important;
+  }
+  .device-row > .row-actions {
+    grid-area: actions !important;
+    display: flex !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    gap: 0.4rem !important;
+  }
+  .device-row > .row-actions:empty {
+    display: none !important;
+  }
+  /* Callouts with a button: the button goes under the text, not beside it. */
+  .app main .callout {
+    flex-wrap: wrap !important;
+  }
+  .app main .callout > :not(.msr):not(button):not(a) {
+    flex: 1 1 0 !important;
+    min-width: 12rem !important;
+  }
+  .app main .mono,
+  .app main code {
+    overflow-wrap: anywhere !important;
+  }
+
+  /* ---- Device: Overview ---- */
+  .prop-row {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) !important;
+    gap: 0.6rem !important;
+    padding: 0.5rem 0.7rem !important;
+  }
+
+  /* ---- Device: Health ---- */
+  .stat-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)) !important;
+  }
+  .stat-head {
+    flex-wrap: wrap !important;
+    row-gap: 0.1rem !important;
+  }
+  .health-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  /* Top memory users: one card per process instead of a three-column table. */
+  .mem-table,
+  .mem-table tbody {
+    display: block !important;
+  }
+  .mem-table thead {
+    display: none !important;
+  }
+  .mem-table tr {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr) !important;
+    grid-template-areas:
+      "mb suggestion"
+      "pkg pkg" !important;
+    align-items: center !important;
+    gap: 0.25rem 0.6rem !important;
+    padding: 0.55rem 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  .mem-table td {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 !important;
+    border: none !important;
+  }
+  .mem-table td.num {
+    grid-area: mb !important;
+    text-align: left !important;
+  }
+  .mem-table td.pkg {
+    grid-area: pkg !important;
+    overflow-wrap: anywhere !important;
+  }
+  .mem-table td.suggestion-cell {
+    grid-area: suggestion !important;
+    text-align: right !important;
+  }
+
+  /* ---- Device: Tweaks ---- */
+  .tweak-row {
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.6rem !important;
+  }
+  .tweak-row > * {
+    min-width: 0 !important;
+    overflow-wrap: anywhere !important;
+  }
+  .tweak-row > .row-actions {
+    align-self: flex-start !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    max-width: 100% !important;
+  }
+
+  /* ---- Device: App List and Optimize ---- one card per app instead of a wide table. */
+  .app-table-scroll,
+  .plan-table-scroll {
+    overflow-x: visible !important;
+  }
+  :is(.app-table, .optimize-table),
+  :is(.app-table, .optimize-table) > tbody {
+    display: block !important;
+    min-width: 0 !important;
+    width: 100% !important;
+  }
+  :is(.app-table, .optimize-table) > thead {
+    display: none !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr:not(.safety-detail-row):not(.listed-heading) {
+    display: grid !important;
+    grid-template-columns: 1.6rem minmax(0, 1fr) auto auto !important;
+    grid-template-areas:
+      "caret app app app"
+      ". verdict ram usage"
+      ". actions actions actions" !important;
+    gap: 0.45rem 0.6rem !important;
+    padding: 0.7rem 0 !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td {
+    display: block !important;
+    width: auto !important;
+    max-width: none !important;
+    padding: 0 !important;
+    border: none !important;
+    min-width: 0 !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td.caret-cell {
+    grid-area: caret !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td.app-cell {
+    grid-area: app !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td.verdict-cell {
+    grid-area: verdict !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td:nth-child(4) {
+    grid-area: ram !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td:nth-child(5) {
+    grid-area: usage !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td:nth-child(4)::before {
+    content: "RAM ";
+    color: var(--fg-muted);
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td:nth-child(5)::before {
+    content: "Used ";
+    color: var(--fg-muted);
+  }
+  :is(.app-table, .optimize-table) > tbody > tr > td:nth-child(6) {
+    grid-area: actions !important;
+    border-left: none !important;
+    padding-left: 0 !important;
+  }
+  :is(.app-table, .optimize-table) > tbody > tr.safety-detail-row,
+  :is(.app-table, .optimize-table) > tbody > tr.safety-detail-row > td,
+  :is(.app-table, .optimize-table) > tbody > tr.listed-heading,
+  :is(.app-table, .optimize-table) > tbody > tr.listed-heading > th {
+    display: block !important;
+  }
+  :is(.app-table, .optimize-table) .app-desc {
+    white-space: normal !important;
+  }
+
+  /* ---- Device: Launcher ---- */
+  .launcher-list li {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-areas: none !important;
+    gap: 0.5rem !important;
+  }
+  .launcher-list li > * {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+  }
+  .launcher-list .row-actions {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    justify-content: flex-start !important;
+    gap: 0.4rem !important;
+  }
+
+  /* ---- Device: Install APK and Shell: their side rails go below ---- */
+  .sideload-layout,
+  .shell-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .sideload-layout > *,
+  .shell-layout > * {
+    grid-column: 1 !important;
+    grid-row: auto !important;
+  }
+
+  /* ---- Snapshots page: one card per snapshot ---- */
+  .snap-table,
+  .snap-table > tbody,
+  .snap-table > tbody > tr,
+  .snap-table > tbody > tr > td {
+    display: block !important;
+    width: auto !important;
+  }
+  .snap-table > thead {
+    display: none !important;
+  }
+  .snap-table > tbody > tr {
+    padding: 0.7rem 0.8rem !important;
+    border-bottom: 1px solid var(--border) !important;
+  }
+  .snap-table > tbody > tr:last-child {
+    border-bottom: none !important;
+  }
+  .snap-table > tbody > tr > td {
+    padding: 0.15rem 0 !important;
+    border: none !important;
+    text-align: left !important;
+    overflow-wrap: anywhere !important;
+  }
+  .snap-table .snap-actions {
+    justify-content: flex-start !important;
+    flex-wrap: wrap !important;
+  }
+
+  /* ---- Device: Remote: the pad first, as wide as the screen allows ---- */
+  .remote-pad {
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    max-width: 340px !important;
+    order: -1 !important;
+  }
+  .remote-layout {
+    align-items: center !important;
+    margin-top: 0.75rem !important;
+  }
+
+  /* ---- Device: Launcher notes ---- */
+  .launcher-foot {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* ---- Device: Files: backup rows put the button under the name ---- */
+  .app-backup-row {
+    flex-wrap: wrap !important;
+    gap: 0.4rem 1rem !important;
+  }
+  .app-backup-row > :first-child {
+    flex: 1 1 12rem !important;
+    min-width: 0 !important;
+  }
+  .app-backup-row > button {
+    white-space: nowrap !important;
+  }
+}

@@ -36,30 +36,37 @@
   });
 </script>
 
-{#if webVersion}
-  <span class="label">Web Version</span>
-  <span class="value">{label(webVersion)}</span>
-{/if}
-<span class="label">Upstream Version</span>
-{#if upstream?.latest}
-  <span class="value">v{upstream.latest}</span>
-  {#if upstream.update_available}
-    <a class="status update" href={upstream.url} target="_blank" rel="noopener">Update Available!</a>
-  {:else}
-    <span class="status current">Up to Date</span>
+<span class="web-versions">
+  {#if webVersion}
+    <span class="label">Web Version</span>
+    <span class="value">{label(webVersion)}</span>
   {/if}
-{:else if failed}
-  <span class="value" title="Couldn't reach GitHub to check">unknown</span>
-{:else}
-  <span class="value">…</span>
-{/if}
-{#if auth}
-  <form class="signout" method="post" action="/logout">
-    <button type="submit">Sign out</button>
-  </form>
-{/if}
+  <span class="label">Upstream Version</span>
+  {#if upstream?.latest}
+    <span class="value">v{upstream.latest}</span>
+    {#if upstream.update_available}
+      <a class="status update" href={upstream.url} target="_blank" rel="noopener">Update Available!</a>
+    {:else}
+      <span class="status current">Up to Date</span>
+    {/if}
+  {:else if failed}
+    <span class="value" title="Couldn't reach GitHub to check">unknown</span>
+  {:else}
+    <span class="value">…</span>
+  {/if}
+  {#if auth}
+    <form class="signout" method="post" action="/logout">
+      <button type="submit">Sign out</button>
+    </form>
+  {/if}
+</span>
 
 <style>
+  /* Part of the header's brand row on wide screens; its own row on phones
+     (web-mobile.css). */
+  .web-versions {
+    display: contents;
+  }
   .label {
     font-size: 1.05rem;
   }

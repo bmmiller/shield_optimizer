@@ -24,4 +24,5 @@ if (import.meta.env.VITE_E2E === "1" && typeof window !== "undefined") {
 if (import.meta.env.VITE_WEB === "1" && typeof window !== "undefined") {
   const { installWebBridge } = await import("$lib/web-bridge");
   installWebBridge();
+  await import("$lib/web-mobile.css");
 }

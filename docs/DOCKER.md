@@ -116,6 +116,9 @@ How the desktop app's file dialogs work in the browser:
 
 ## Differences from the desktop app
 
+- On phones and narrow windows the interface uses a compact layout (device and app lists as
+  cards, the remote's D-pad first). It lives in `v2/src/lib/web-mobile.css`, so the desktop app
+  and upstream's files are untouched.
 - No auto-update: pull a new image instead. Settings says so in the Updates section.
 - No drag and drop of files onto the window; use the pickers.
 - Settings › Logs has **Download logs** (a `.zip` of `/data/ATVOptimizer/logs/`) instead of
