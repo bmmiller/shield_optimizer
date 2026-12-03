@@ -122,6 +122,55 @@ How the desktop app's file dialogs work in the browser:
 - USB-connected TVs aren't supported unless you pass the USB device through to the container and
   switch Settings › ADB to Google platform-tools.
 
+## Versions and releases
+
+There are two version numbers, and they never mix:
+
+- **The app version** is the upstream project's, and it's what the web interface shows (for
+  example *v2.6.0*). This fork adds Docker and the web interface, not features, so it doesn't
+  change it: pulling upstream updates moves it along.
+- **The image version** is this fork's own, from `web-vX.Y.Z` tags, numbered independently of
+  upstream (starting at 1.0.0). It never reuses upstream's tag families (`vX.Y.Z` for the v1
+  script, `v2-X.Y.Z` for the desktop app, `mobile-vX.Y.Z`), so tags can't collide and upstream's
+  release workflows never run for them. The container log and `/api/info` report both.
+
+| Image tag | What it is |
+|---|---|
+| `latest` | The newest `web-v*` release |
+| `1.2.3`, `1.2`, `1` | A release, and the newest release in that minor/major line |
+| `app-2.6.0` | The newest release built from ATV Optimizer 2.6.0 |
+| `edge` | The newest commit on `main` (not a release) |
+| `sha-abc1234` | One commit |
+
+To publish a release, run `docker/release.sh` on an up-to-date `main` (`--minor` or `--major`
+to bump more than the patch number, `--set X.Y.Z` for an exact one). It pushes the `web-vX.Y.Z`
+tag; the Docker workflow then builds both architectures, publishes the tags above and creates
+a GitHub release naming the app version inside.
+
+## Pulling in upstream updates
+
+When upstream ships changes or a release, merge them into this fork's `main`:
+
+```sh
+docker/sync-upstream.sh --push     # needs git and cargo; omit --push to review first
+docker/release.sh --minor          # optional: publish them as a new image release
+```
+
+The script merges upstream's `main` without fetching upstream's tags, and fixes the
+`v2/Cargo.lock` conflict that most upstream releases cause (it takes upstream's lock file and
+lets cargo add back what the web server needs). Any other conflict stops it with a list of
+files to resolve. Conflicts can only come from the few upstream files this fork touches:
+`.gitignore`, `README.md`, `docs/LEGACY-V1.md`, `v2/Cargo.toml`, `v2/src-tauri/src/lib.rs`,
+`v2/src/routes/+layout.ts`, `v2/src/routes/settings/+page.svelte` and `v2/vite.config.js`.
+
+GitHub's **Sync fork** button works too when nothing conflicts, but it can't fix the lock file.
+Don't push upstream's tags to this fork (`git push --tags` after fetching them): pushing a
+`v2-*` or `mobile-v*` tag would start upstream's release workflows here.
+
+Upstream's own workflows also run in this fork on pushes to `main`. The release ones
+(*v2 release*, *Mobile Play release*, *Mobile Play promote*) need upstream's secrets and fail
+here; disable them under **Actions** if the failures bother you.
+
 ## Building the image yourself
 
 ```sh

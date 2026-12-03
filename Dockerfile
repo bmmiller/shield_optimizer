@@ -59,7 +59,11 @@ RUN apt-get update \
 COPY --from=server /usr/local/bin/atv-optimizer-web /usr/local/bin/atv-optimizer-web
 COPY --from=ui /src/v2/build /app/ui
 
-ENV HOME=/data \
+# This image's own version (web-vX.Y.Z tags, see docs/DOCKER.md). The app's
+# version, shown in the UI, comes from the upstream source.
+ARG ATVOPT_IMAGE_VERSION=dev
+ENV ATVOPT_IMAGE_VERSION=${ATVOPT_IMAGE_VERSION} \
+    HOME=/data \
     XDG_DATA_HOME=/data \
     ATVOPT_UI_DIR=/app/ui \
     ATVOPT_HOST=0.0.0.0 \

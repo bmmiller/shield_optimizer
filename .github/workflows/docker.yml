@@ -1,15 +1,19 @@
 # Builds the ATV Optimizer web app image (Dockerfile at the repo root;
 # docs/DOCKER.md) and publishes it to GHCR as ghcr.io/<owner>/atv-optimizer,
 # for linux/amd64 and linux/arm64 on native runners.
-# Pushes to main publish :latest and :sha-<short>; desktop release tags
-# (v2-X.Y.Z) also publish :X.Y.Z. Manual runs build and publish too.
+#
+# This fork versions its images on its own: web-vX.Y.Z tags, never the
+# upstream v2-* / mobile-v* / vX.Y.Z tags (docs/DOCKER.md, "Versions").
+#   push to main     -> :edge, :sha-<short>
+#   tag web-vX.Y.Z   -> :X.Y.Z, :X.Y, :X, :latest, :app-<upstream app version>,
+#                       plus a GitHub release
 
 name: Docker
 
 on:
   push:
     branches: [main]
-    tags: ['v2-[0-9]+.[0-9]+.[0-9]+']
+    tags: ['web-v[0-9]+.[0-9]+.[0-9]+']
     paths:
       - 'v2/**'
       - '!v2/mobile/**'
@@ -41,11 +45,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Image name
+      - name: Image name and versions
         id: name
         run: |
           echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/atv-optimizer" >> "$GITHUB_OUTPUT"
           echo "arch=${PLATFORM#linux/}" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/web-v* ]]; then
+            echo "image_version=${GITHUB_REF#refs/tags/web-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "image_version=edge-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
         env:
           PLATFORM: ${{ matrix.platform }}
 
@@ -58,6 +67,7 @@ jobs:
           platforms: ${{ matrix.platform }}
           load: true
           tags: atv-optimizer:test
+          build-args: ATVOPT_IMAGE_VERSION=${{ steps.name.outputs.image_version }}
           cache-from: type=gha,scope=${{ steps.name.outputs.arch }}
           cache-to: type=gha,mode=max,scope=${{ steps.name.outputs.arch }}
 
@@ -66,6 +76,7 @@ jobs:
           docker run -d --name smoke -p 18080:8080 -e ATVOPT_PASSWORD=smoke atv-optimizer:test
           for i in $(seq 30); do curl -sf -u x:smoke localhost:18080/api/info && break; sleep 2; done
           echo
+          curl -sf -u x:smoke localhost:18080/api/info | grep -q '"image_version":"${{ steps.name.outputs.image_version }}"'
           test "$(curl -s -o /dev/null -w '%{http_code}' localhost:18080/)" = 401
           curl -sf -u x:smoke localhost:18080/ | grep -q '<html'
           curl -sf -u x:smoke -X POST localhost:18080/api/invoke \
@@ -87,6 +98,7 @@ jobs:
           context: .
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ steps.name.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          build-args: ATVOPT_IMAGE_VERSION=${{ steps.name.outputs.image_version }}
           cache-from: type=gha,scope=${{ steps.name.outputs.arch }}
 
       - name: Export digest
@@ -105,10 +117,22 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write   # the GitHub release for web-v* tags
+      packages: write
     steps:
-      - name: Image name
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: v2/src-tauri/Cargo.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Image name and app version
         id: name
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/atv-optimizer" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/atv-optimizer" >> "$GITHUB_OUTPUT"
+          app=$(sed -n 's/^version = "\(.*\)"$/\1/p' v2/src-tauri/Cargo.toml | head -1)
+          test -n "$app"
+          echo "app_version=$app" >> "$GITHUB_OUTPUT"
 
       - uses: actions/download-artifact@v4
         with:
@@ -123,9 +147,16 @@ jobs:
         with:
           images: ${{ steps.name.outputs.image }}
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=raw,value=edge,enable={{is_default_branch}}
             type=sha,prefix=sha-
-            type=match,pattern=v2-(\d+\.\d+\.\d+),group=1
+            type=match,pattern=web-v(\d+\.\d+\.\d+),group=1
+            type=match,pattern=web-v(\d+\.\d+)\.\d+,group=1
+            type=match,pattern=web-v(\d+)\.\d+\.\d+,group=1
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/web-v') }}
+            type=raw,value=app-${{ steps.name.outputs.app_version }},enable=${{ startsWith(github.ref, 'refs/tags/web-v') }}
+          labels: |
+            org.opencontainers.image.title=ATV Optimizer (web)
+            io.atvoptimizer.app-version=${{ steps.name.outputs.app_version }}
 
       - uses: docker/login-action@v3
         with:
@@ -140,3 +171,23 @@ jobs:
             $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf '${{ steps.name.outputs.image }}@sha256:%s ' *)
           docker buildx imagetools inspect "${{ steps.name.outputs.image }}:${{ steps.meta.outputs.version }}"
+
+      - name: GitHub release
+        if: startsWith(github.ref, 'refs/tags/web-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          IMAGE: ${{ steps.name.outputs.image }}
+          APP: ${{ steps.name.outputs.app_version }}
+        run: |
+          version="${TAG#web-v}"
+          cat > notes.md <<NOTES
+          Docker web app image **${version}**, running **ATV Optimizer ${APP}** from the upstream project.
+
+          \`\`\`sh
+          docker pull ${IMAGE}:${version}
+          \`\`\`
+
+          Also tagged \`latest\`, \`app-${APP}\`, and by major/minor version. Setup: [docs/DOCKER.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/DOCKER.md).
+          NOTES
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Web ${version} (ATV Optimizer ${APP})" --notes-file notes.md --verify-tag

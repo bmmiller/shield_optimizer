@@ -12,6 +12,8 @@
 //!   ATVOPT_HOST      address to bind (default 0.0.0.0)
 //!   ATVOPT_PASSWORD  require HTTP Basic auth with this password (any user name)
 //!   ATVOPT_UI_DIR    the built frontend (default ./build)
+//!   ATVOPT_IMAGE_VERSION  this build's own version (the Docker image's), shown
+//!                    in the log and /api/info. The UI shows the app's version.
 //!   XDG_DATA_HOME    data root: app data in ATVOptimizer/, plus apks/,
 //!                    uploads/ and downloads/ for files moved through the browser
 
@@ -130,6 +132,7 @@ async fn channel_events(
 async fn info(State(s): State<Arc<Server>>) -> Json<Value> {
     Json(json!({
         "version": atv_optimizer_lib::VERSION,
+        "image_version": image_version(),
         "apk_dir": s.files_root.join("apks"),
     }))
 }
@@ -369,6 +372,10 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
+fn image_version() -> String {
+    env_or("ATVOPT_IMAGE_VERSION", "dev")
+}
+
 fn env_or(name: &str, default: &str) -> String {
     std::env::var(name)
         .ok()
@@ -489,8 +496,12 @@ fn main() {
         } else {
             "no password"
         };
-        tracing::info!(%host, port, auth, "ATV Optimizer web app listening");
-        println!("ATV Optimizer web app listening on http://{host}:{port} ({auth})");
+        let app_version = atv_optimizer_lib::VERSION;
+        let image = image_version();
+        tracing::info!(%host, port, auth, app_version, %image, "ATV Optimizer web app listening");
+        println!(
+            "ATV Optimizer {app_version} (web image {image}) listening on http://{host}:{port} ({auth})"
+        );
         let _ = axum::serve(listener, router)
             .with_graceful_shutdown(shutdown_signal())
             .await;
