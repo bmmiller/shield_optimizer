@@ -147,6 +147,10 @@ to bump more than the patch number, `--set X.Y.Z` for an exact one). It pushes t
 tag; the Docker workflow then builds both architectures, publishes the tags above and creates
 a GitHub release naming the app version inside.
 
+You can also release from github.com: **Releases › Draft a new release**, type a new tag such as
+`web-v1.0.1` (target `main`), and publish. The workflow builds it and fills in the release's
+title and notes.
+
 ## Pulling in upstream updates
 
 When upstream ships changes or a release, merge them into this fork's `main`:

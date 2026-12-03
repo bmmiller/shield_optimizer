@@ -189,4 +189,10 @@ jobs:
 
           Also tagged \`latest\`, \`app-${APP}\`, and by major/minor version. Setup: [docs/DOCKER.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/docs/DOCKER.md).
           NOTES
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Web ${version} (ATV Optimizer ${APP})" --notes-file notes.md --verify-tag
+          title="Web ${version} (ATV Optimizer ${APP})"
+          # A release made on github.com (which creates the tag) is filled in, not duplicated.
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          else
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md --verify-tag
+          fi
