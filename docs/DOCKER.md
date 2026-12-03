@@ -182,7 +182,9 @@ Don't push upstream's tags to this fork (`git push --tags` after fetching them):
 
 Upstream's *v2 Tests* also run here on pushes that change `v2/`, except its *Mobile frontend
 type check*, which this fork skips: it tests the Android app, which the fork doesn't ship, and one
-of its layout tests fails intermittently on CI. Upstream's release workflows only start on their
+of its layout tests fails intermittently on CI. The *Rust tests on macos-latest* are skipped too:
+the fork ships only the Linux image, and GitHub kept cancelling that job for want of a macOS
+runner. Upstream's release workflows only start on their
 own tags, which this fork never pushes.
 
 ## Building the image yourself
