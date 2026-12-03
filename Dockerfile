@@ -49,7 +49,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # --- 3. Runtime -------------------------------------------------------------------
 FROM ${BASE_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive
-# libgtk-3-0t64: linked by the tauri crate, never opens a window.
+# libgtk-3-0t64: linked by the tauri crate; no window is ever opened.
 # adb: the "Google platform-tools" engine in Settings › ADB (the default
 #      built-in engine needs no binary).
 RUN apt-get update \
@@ -57,6 +57,15 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=server /usr/local/bin/atv-optimizer-web /usr/local/bin/atv-optimizer-web
+# Some builds (arm64) keep WebKitGTK as a load-time dependency even though it
+# is never used; install it only then. Then fail the build, not the container,
+# if any shared library is still missing.
+RUN if ldd /usr/local/bin/atv-optimizer-web | grep -q 'libwebkit2gtk-4.1.so.0 => not found'; then \
+      apt-get update \
+      && apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi \
+ && if ldd /usr/local/bin/atv-optimizer-web | grep 'not found'; then exit 1; fi
 COPY --from=ui /src/v2/build /app/ui
 
 # This image's own version (web-vX.Y.Z tags, see docs/DOCKER.md). The app's

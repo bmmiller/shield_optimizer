@@ -56,7 +56,9 @@ fi
 
 app=$(sed -n 's/^version = "\(.*\)"$/\1/p' v2/src-tauri/Cargo.toml | head -1)
 tag="web-v$next"
-echo "Previous release: ${latest:+web-v$latest}${latest:-none}"
+previous=none
+[ -n "$latest" ] && previous="web-v$latest"
+echo "Previous release: $previous"
 echo "New release:      $tag  (ATV Optimizer $app, commit $(git rev-parse --short HEAD))"
 if [ "$yes" -ne 1 ]; then
   read -r -p "Tag and push $tag? [y/N] " answer
