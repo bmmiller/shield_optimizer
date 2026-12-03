@@ -794,12 +794,16 @@ jobs:
           retention-days: 14
 
   frontend-mobile:
+    # bmmiller/shield_optimizer (Docker fork): skipped here; it tests the
+    # Android app, which the fork doesn't ship, and one of its layout tests
+    # fails intermittently on CI.
     if: >-
+      github.repository == 'bryanroscoe/shield_optimizer' && (
       github.event_name != 'pull_request' ||
       (github.event.pull_request.state == 'open' &&
        !contains(github.event.pull_request.labels.*.name, 'skip-ci') &&
        ((github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
-        (github.event.label.name == 'skip-ci' || github.event.label.name == 'native-test-app')))
+        (github.event.label.name == 'skip-ci' || github.event.label.name == 'native-test-app'))))
     timeout-minutes: 20
     name: Mobile frontend type check
     # Pinned: Playwright 1.60 can't install Chromium on ubuntu-latest's 26.04 image.
@@ -869,7 +873,8 @@ jobs:
              | select(
                  (.value.result != "success" and .value.result != "skipped") or
                  ($run == "true" and .value.result == "skipped" and
-                  (.key | IN("rust", "frontend", "e2e", "frontend-mobile"))))
+                  (.key | IN("rust", "frontend", "e2e", "frontend-mobile")) and
+                  (.key != "frontend-mobile" or env.GITHUB_REPOSITORY == "bryanroscoe/shield_optimizer")))
              | "\(.key)=\(.value.result)"] | join(", ")' <<<"$RESULTS")
           [[ -z "$bad" ]] || { echo "::error::not passed: $bad"; exit 1; }
           echo "All required v2 jobs passed (should_run=$SHOULD_RUN)."

@@ -173,17 +173,17 @@ The script merges upstream's `main` without fetching upstream's tags, and fixes 
 `v2/Cargo.lock` conflict that most upstream releases cause (it takes upstream's lock file and
 lets cargo add back what the web server needs). Any other conflict stops it with a list of
 files to resolve. Conflicts can only come from the few upstream files this fork touches:
-`.gitignore`, `README.md`, `docs/LEGACY-V1.md`, `v2/Cargo.toml`, `v2/src-tauri/src/lib.rs`,
+`.gitignore`, `.github/workflows/v2-tests.yml`, `README.md`, `docs/LEGACY-V1.md`, `v2/Cargo.toml`, `v2/src-tauri/src/lib.rs`,
 `v2/src/routes/+layout.ts`, `v2/src/routes/+layout.svelte`, `v2/src/routes/settings/+page.svelte` and `v2/vite.config.js`.
 
 GitHub's **Sync fork** button works too when nothing conflicts, but it can't fix the lock file.
 Don't push upstream's tags to this fork (`git push --tags` after fetching them): pushing a
 `v2-*` or `mobile-v*` tag would start upstream's release workflows here.
 
-Upstream's workflow files stay in `.github/workflows/` so merges stay clean, but only *Docker*
-is enabled in this fork: upstream's tests and release workflows are disabled under **Actions**
-(they test the desktop and Android apps, and the release ones need upstream's secrets). A
-workflow upstream adds later starts out enabled; disable it there too.
+Upstream's *v2 Tests* also run here on pushes that change `v2/`, except its *Mobile frontend
+type check*, which this fork skips: it tests the Android app, which the fork doesn't ship, and one
+of its layout tests fails intermittently on CI. Upstream's release workflows only start on their
+own tags, which this fork never pushes.
 
 ## Building the image yourself
 
