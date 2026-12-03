@@ -198,6 +198,12 @@ The build compiles the Rust backend, so allow 10-20 minutes and a few GB of disk
   IP. Newer Google TV devices need **Pair PIN** first.
 - **The TV asks to allow debugging every time**: `/data` isn't persisted; mount a volume.
 - **Port already in use**: change `ATVOPT_PORT`.
+- **"The built-in engine couldn't set up its key"** (Settings › ADB): the built-in engine only uses
+  its key when `ATVOptimizer/`, `ATVOptimizer/native-adb/` and the key file are owned by the
+  container's user with private permissions. The container puts these back at startup (the log
+  says what it changed), so restart it. If the warning stays, the folder is on a filesystem that
+  doesn't keep Unix owners and permissions (an NFS or SMB share): put `/data` on a local disk, or
+  use Google platform-tools, which works there.
 - **Logs**: `docker logs atv-optimizer`, or the files in `atvopt-data/ATVOptimizer/logs/`.
 
 ## How it works

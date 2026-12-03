@@ -496,6 +496,63 @@ async fn logout() -> Response {
     response
 }
 
+/// The built-in ADB engine only uses its key when the app data folder, its
+/// `native-adb` folder and the key are owned by this user with private
+/// permissions (`src-tauri/src/adb/identity.rs`). Copying a data volume
+/// around easily changes owners and modes, and the engine then falls back to
+/// Google platform-tools, so put them back before the engine starts. Symbolic
+/// links are left alone: the engine refuses those on purpose.
+fn repair_identity_permissions(app_data: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // Neither call has preconditions or side effects.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let fix = |path: &Path, mode: Box<dyn Fn(u32) -> u32>| {
+            let Ok(meta) = std::fs::symlink_metadata(path) else {
+                return;
+            };
+            if meta.file_type().is_symlink() {
+                return;
+            }
+            if meta.uid() != uid {
+                match std::os::unix::fs::lchown(path, Some(uid), Some(gid)) {
+                    Ok(()) => {
+                        tracing::warn!("{}: owner was {}, set to {uid}", path.display(), meta.uid())
+                    }
+                    Err(e) => tracing::warn!("{}: could not change its owner: {e}", path.display()),
+                }
+            }
+            let current = meta.mode() & 0o7777;
+            let wanted = mode(current);
+            if wanted != current {
+                match std::fs::set_permissions(path, std::fs::Permissions::from_mode(wanted)) {
+                    Ok(()) => tracing::warn!(
+                        "{}: mode was {current:o}, set to {wanted:o}",
+                        path.display()
+                    ),
+                    Err(e) => tracing::warn!("{}: could not change its mode: {e}", path.display()),
+                }
+            }
+        };
+        fix(app_data, Box::new(|m| m & !0o022));
+        let private = app_data.join("native-adb");
+        if !std::fs::symlink_metadata(&private).is_ok_and(|m| m.is_dir()) {
+            return;
+        }
+        fix(&private, Box::new(|_| 0o700));
+        if let Ok(entries) = std::fs::read_dir(&private) {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_file()) {
+                    fix(&entry.path(), Box::new(|_| 0o600));
+                }
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = app_data;
+}
+
 /// The session cookie's value for `password`: HMAC-SHA256 under a random key
 /// created once in the data folder.
 fn session_token(app_data: &Path, password: &str) -> String {
@@ -580,6 +637,7 @@ fn main() {
     let _ = std::fs::remove_dir_all(files_root.join("zips"));
 
     let log_control = diagnostics::init_logging(&app_data);
+    repair_identity_permissions(&app_data);
     if !ui_dir.join("index.html").is_file() {
         tracing::error!(dir = %ui_dir.display(), "no built UI; set ATVOPT_UI_DIR");
     }

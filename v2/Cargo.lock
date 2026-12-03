@@ -6172,6 +6172,7 @@ dependencies = [
  "dirs 5.0.1",
  "futures-util",
  "hmac",
+ "libc",
  "serde",
  "serde_json",
  "sha2",
