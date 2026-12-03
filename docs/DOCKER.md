@@ -134,6 +134,10 @@ There are two version numbers, and they never mix:
   script, `v2-X.Y.Z` for the desktop app, `mobile-vX.Y.Z`), so tags can't collide and upstream's
   release workflows never run for them. The container log and `/api/info` report both.
 
+The header shows both, plus the newest upstream release: **Update Available!** (orange, linking
+to that release) when upstream is ahead of the app version in the image, **Up to Date** (green)
+otherwise. The container checks upstream's GitHub releases at most every six hours.
+
 | Image tag | What it is |
 |---|---|
 | `latest` | The newest `web-v*` release |
@@ -165,7 +169,7 @@ The script merges upstream's `main` without fetching upstream's tags, and fixes 
 lets cargo add back what the web server needs). Any other conflict stops it with a list of
 files to resolve. Conflicts can only come from the few upstream files this fork touches:
 `.gitignore`, `README.md`, `docs/LEGACY-V1.md`, `v2/Cargo.toml`, `v2/src-tauri/src/lib.rs`,
-`v2/src/routes/+layout.ts`, `v2/src/routes/settings/+page.svelte` and `v2/vite.config.js`.
+`v2/src/routes/+layout.ts`, `v2/src/routes/+layout.svelte`, `v2/src/routes/settings/+page.svelte` and `v2/vite.config.js`.
 
 GitHub's **Sync fork** button works too when nothing conflicts, but it can't fix the lock file.
 Don't push upstream's tags to this fork (`git push --tags` after fetching them): pushing a

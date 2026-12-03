@@ -5,6 +5,7 @@
   import ContextMenu from "$lib/components/ContextMenu.svelte";
   import ReleaseNotes from "$lib/components/ReleaseNotes.svelte";
   import ThemeToggle from "$lib/components/ThemeToggle.svelte";
+  import WebVersions from "$lib/components/WebVersions.svelte";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
@@ -563,6 +564,7 @@
       {:else}
         <span class="version">v2</span>
       {/if}
+      {#if import.meta.env.VITE_WEB === "1"}<WebVersions />{/if}
       <!-- Not gated on the GitHub API call: the updater is its own source, and
            a slow or failed API read must never hide Restart. -->
       {#if pendingUpdate}

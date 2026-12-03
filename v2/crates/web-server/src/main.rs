@@ -59,6 +59,8 @@ struct Server {
     /// Paths `/api/download` may serve from.
     download_roots: Vec<PathBuf>,
     counter: AtomicU64,
+    /// Last upstream release check, and when it was made.
+    upstream: tokio::sync::Mutex<Option<(std::time::Instant, Value)>>,
 }
 
 /// Commands answered here instead of dispatched: they reach the host desktop
@@ -135,6 +137,37 @@ async fn info(State(s): State<Arc<Server>>) -> Json<Value> {
         "image_version": image_version(),
         "apk_dir": s.files_root.join("apks"),
     }))
+}
+
+/// The newest upstream release, for the header's version line. Uses the
+/// desktop app's own release lookup (upstream's `v2-*` GitHub releases) and
+/// caches it, since GitHub allows 60 unauthenticated requests an hour: six
+/// hours after a successful check, ten minutes after a failed one.
+async fn upstream(State(s): State<Arc<Server>>) -> Json<Value> {
+    let mut cached = s.upstream.lock().await;
+    if let Some((at, value)) = cached.as_ref() {
+        let ttl = if value["latest"].is_null() {
+            600
+        } else {
+            6 * 3600
+        };
+        if at.elapsed() < Duration::from_secs(ttl) {
+            return Json(value.clone());
+        }
+    }
+    let value = match atv_optimizer_lib::commands::update::check_for_update().await {
+        Ok(found) => json!({
+            "current": found.current,
+            "latest": found.latest,
+            "update_available": found.update_available,
+            "url": found.latest.as_ref().map(|v| format!("{}/tag/v2-{v}", found.url)),
+        }),
+        Err(_) => {
+            json!({ "current": atv_optimizer_lib::VERSION, "latest": null, "update_available": false, "url": null })
+        }
+    };
+    *cached = Some((std::time::Instant::now(), value.clone()));
+    Json(value)
 }
 
 /// Keeps a browser-supplied name to one plain path component.
@@ -464,6 +497,7 @@ fn main() {
         files_root,
         download_roots,
         counter: AtomicU64::new(0),
+        upstream: tokio::sync::Mutex::new(None),
     });
 
     let static_files = ServeDir::new(&ui_dir).fallback(ServeFile::new(ui_dir.join("index.html")));
@@ -471,6 +505,7 @@ fn main() {
         .route("/api/invoke", post(invoke))
         .route("/api/channel", get(channel_events))
         .route("/api/info", get(info))
+        .route("/api/upstream", get(upstream))
         .route(
             "/api/upload",
             post(upload).layer(DefaultBodyLimit::disable()),
