@@ -19,27 +19,6 @@ the original project:
 
 ## Install
 
-### macOS: Homebrew (easiest)
-
-```sh
-brew tap bryanroscoe/shield-optimizer
-brew install --cask atv-optimizer
-```
-
-Homebrew clears the macOS quarantine flag for you, so the app opens with a normal double-click.
-Upgrade with `brew upgrade --cask atv-optimizer`, or let the app update itself.
-
-### Any platform: download an installer
-
-Get an installer from the [**Releases page**](https://github.com/bryanroscoe/shield_optimizer/releases).
-Choose the newest stable `v2-*` desktop release; `v0.*` releases contain the legacy PowerShell script:
-
-| OS | File |
-|----|------|
-| Windows | `.msi` or `_x64-setup.exe` |
-| macOS | `_universal.dmg` (Apple Silicon + Intel) |
-| Linux | `.AppImage`, `.deb`, `.rpm`, or `_x86_64.flatpak` |
-
 ### Docker: run it as a web app
 
 The Docker image runs the desktop app as a **web app** on a server, NAS or Raspberry Pi: open it
