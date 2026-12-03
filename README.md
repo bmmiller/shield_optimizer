@@ -63,22 +63,6 @@ to a TV, tick **Always allow from this computer** on the TV. Update with
 All settings, networking options, file locations and troubleshooting:
 [docs/DOCKER.md](docs/DOCKER.md).
 
-### First launch
-
-The builds aren't code-signed yet, so your OS may warn you the first time you open the app. You
-only have to dismiss it once:
-
-- **macOS** (`.dmg` only, Homebrew skips this): on macOS 15+ the dialog only offers *Move to
-  Trash* / *Done*. Click **Done**, then either go to System Settings → Privacy & Security →
-  **Open Anyway**, or run `xattr -dr com.apple.quarantine "/Applications/ATV Optimizer.app"`.
-- **Windows** (SmartScreen): **More info → Run anyway**.
-- **Linux**: `chmod +x ATV.Optimizer*.AppImage` before running the AppImage.
-  The Flatpak installs with `flatpak install --user ATV.Optimizer_*_x86_64.flatpak`. It doesn't
-  update itself: install the next release's `.flatpak` the same way.
-
-On macOS 15+, also click **Allow** when macOS asks whether ATV Optimizer can find devices on your
-local network. Without it, the app can't reach any TV.
-
 ## Before you start
 
 Turn on ADB on the TV. You only do this once:
@@ -233,8 +217,6 @@ When a change fails, the app reports three things separately: the command error,
 precautionary restore worked, and which Home app the TV actually reports. It doesn't try to get
 around firmware protection. [Issue #205](https://github.com/bryanroscoe/shield_optimizer/issues/205)
 tracks a Toshiba Fire TV report that's still waiting on version and build details.
-
-**Unsigned builds.** See [First launch](#first-launch) above.
 
 **Renamed from Shield Optimizer.** It's the same app with the same update channel. From 2.5.0 it
 also uses the new name for its data folder and app identifier: the first launch copies your
