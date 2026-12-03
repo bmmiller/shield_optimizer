@@ -143,3 +143,6 @@ reddit-post.md
 
 # Python bytecode (scripts run without -B)
 __pycache__/
+
+# Docker Compose data volume (adb keys, snapshots, APKs)
+/atvopt-data/

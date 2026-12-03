@@ -1,0 +1,4 @@
+# Build context is just the v1 script and the docker/ folder.
+*
+!Shield-Optimizer.ps1
+!docker/
