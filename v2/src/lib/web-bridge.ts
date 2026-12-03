@@ -27,9 +27,16 @@ interface OpenOptions {
   title?: string;
 }
 
-async function post<T>(url: string, body?: BodyInit, headers?: HeadersInit): Promise<T> {
+async function post<T>(
+  url: string,
+  body?: BodyInit,
+  headers?: HeadersInit,
+): Promise<T> {
   const response = await fetch(url, { method: "POST", body, headers });
-  if (!response.ok) throw new Error((await response.text()) || `${url}: HTTP ${response.status}`);
+  if (!response.ok)
+    throw new Error(
+      (await response.text()) || `${url}: HTTP ${response.status}`,
+    );
   return (await response.json()) as T;
 }
 
@@ -49,7 +56,9 @@ function pickAndUpload(options: OpenOptions): Promise<string | null> {
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
-    const extensions = (options.filters ?? []).flatMap((f) => f.extensions ?? []);
+    const extensions = (options.filters ?? []).flatMap(
+      (f) => f.extensions ?? [],
+    );
     if (extensions.length && !extensions.includes("*")) {
       input.accept = extensions.map((e) => `.${e}`).join(",");
     }
@@ -97,14 +106,21 @@ export function installWebBridge(): void {
   const events = new EventSource("/api/channel");
   events.onmessage = (event) => {
     try {
-      const { id, index, message } = JSON.parse(event.data) as { id: number; index: number; message: unknown };
+      const { id, index, message } = JSON.parse(event.data) as {
+        id: number;
+        index: number;
+        message: unknown;
+      };
       callbacks.get(id)?.({ message, index });
     } catch {
       // A malformed message is dropped; the command's own result still arrives.
     }
   };
 
-  async function plugin(cmd: string, args: Record<string, unknown>): Promise<unknown> {
+  async function plugin(
+    cmd: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
     switch (cmd) {
       case "plugin:dialog|open": {
         const options = (args.options ?? {}) as OpenOptions;
@@ -113,8 +129,13 @@ export function installWebBridge(): void {
         // server's APK folder. Other folder pickers choose where a command
         // writes files, which then download to the browser.
         const title = (options.title ?? "").toLowerCase();
-        const kind = title.includes("download") || title.includes("backup") ? "downloads" : "apks";
-        const { path } = await post<{ path: string }>(`/api/folder?kind=${kind}`);
+        const kind =
+          title.includes("download") || title.includes("backup")
+            ? "downloads"
+            : "apks";
+        const { path } = await post<{ path: string }>(
+          `/api/folder?kind=${kind}`,
+        );
         if (kind === "downloads") pendingDownloads.add(path);
         return path;
       }
@@ -128,12 +149,15 @@ export function installWebBridge(): void {
       }
       case "plugin:opener|open_url": {
         const url = String(args.url ?? "");
-        if (/^https?:\/\//i.test(url) || url.startsWith("mailto:")) window.open(url, "_blank", "noopener");
+        if (/^https?:\/\//i.test(url) || url.startsWith("mailto:"))
+          window.open(url, "_blank", "noopener");
         return null;
       }
       case "plugin:opener|reveal_item_in_dir":
       case "plugin:opener|open_path": {
-        const paths = (args.paths as string[] | undefined) ?? (args.path ? [String(args.path)] : []);
+        const paths =
+          (args.paths as string[] | undefined) ??
+          (args.path ? [String(args.path)] : []);
         for (const p of paths) download(p);
         return null;
       }
@@ -161,32 +185,46 @@ export function installWebBridge(): void {
   }
 
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
-  w.__TAURI_INTERNALS__ = {
-    invoke: async (cmd: string, args: Record<string, unknown> = {}) => {
-      if (cmd.startsWith("plugin:")) return plugin(cmd, args);
-      const response = await fetch("/api/invoke", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ cmd, args }),
-      });
-      if (response.status === 401) {
-        // Signed out, or the password changed: back to the sign-in page.
-        window.location.href = "/login";
-        throw "Sign in again.";
-      }
-      if (!response.ok) throw `The server answered HTTP ${response.status}.`;
-      const result = (await response.json()) as { ok: boolean; value?: unknown; error?: unknown };
-      if (!result.ok) throw result.error;
-      if (pendingDownloads.size) {
-        for (const value of Object.values(args)) {
-          if (typeof value === "string" && pendingDownloads.has(value)) {
-            pendingDownloads.delete(value);
-            download(value);
-          }
+  async function invoke(
+    cmd: string,
+    args: Record<string, unknown> = {},
+  ): Promise<unknown> {
+    if (cmd.startsWith("plugin:")) return plugin(cmd, args);
+    if (cmd === "open_log_dir") {
+      // No folder to open in a browser: download the logs instead.
+      download(String(await invoke("log_dir_path")));
+      return null;
+    }
+    const response = await fetch("/api/invoke", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cmd, args }),
+    });
+    if (response.status === 401) {
+      // Signed out, or the password changed: back to the sign-in page.
+      window.location.href = "/login";
+      throw "Sign in again.";
+    }
+    if (!response.ok) throw `The server answered HTTP ${response.status}.`;
+    const result = (await response.json()) as {
+      ok: boolean;
+      value?: unknown;
+      error?: unknown;
+    };
+    if (!result.ok) throw result.error;
+    if (pendingDownloads.size) {
+      for (const value of Object.values(args)) {
+        if (typeof value === "string" && pendingDownloads.has(value)) {
+          pendingDownloads.delete(value);
+          download(value);
         }
       }
-      return result.value;
-    },
+    }
+    return result.value;
+  }
+
+  w.__TAURI_INTERNALS__ = {
+    invoke,
     transformCallback: (cb: Callback, once = false) => {
       const id = nextId++;
       callbacks.set(id, (payload) => {
@@ -196,7 +234,8 @@ export function installWebBridge(): void {
       return id;
     },
     unregisterCallback: (id: number) => callbacks.delete(id),
-    convertFileSrc: (path: string) => `/api/download?path=${encodeURIComponent(path)}`,
+    convertFileSrc: (path: string) =>
+      `/api/download?path=${encodeURIComponent(path)}`,
     metadata: {
       currentWindow: { label: "main" },
       currentWebview: { label: "main", windowLabel: "main" },

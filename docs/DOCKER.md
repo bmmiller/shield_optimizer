@@ -118,8 +118,8 @@ How the desktop app's file dialogs work in the browser:
 
 - No auto-update: pull a new image instead. Settings says so in the Updates section.
 - No drag and drop of files onto the window; use the pickers.
-- **Open log folder** does nothing; the logs are in `/data/ATVOptimizer/logs/`, and the container
-  output (`docker logs atv-optimizer`) has the same lines.
+- Settings › Logs has **Download logs** (a `.zip` of `/data/ATVOptimizer/logs/`) instead of
+  opening the folder. The container output (`docker logs atv-optimizer`) has the same lines.
 - No anonymous error reports are sent (the image is built without a report endpoint).
 - USB-connected TVs aren't supported unless you pass the USB device through to the container and
   switch Settings › ADB to Google platform-tools.

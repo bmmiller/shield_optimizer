@@ -689,7 +689,11 @@
       </div>
       <div class="row-control">
         <button onclick={openLogsFolder}>
-          <Icon name="folder_open" size={14} /> Open logs folder
+          {#if import.meta.env.VITE_WEB === "1"}
+            <Icon name="download" size={14} /> Download logs
+          {:else}
+            <Icon name="folder_open" size={14} /> Open logs folder
+          {/if}
         </button>
       </div>
     </div>
