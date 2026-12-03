@@ -1,0 +1,22 @@
+# ATV Optimizer v1 in Docker.
+#
+#   docker compose build
+#   docker compose run --rm atv-optimizer
+#
+# `docker compose up` won't give you an interactive terminal; use `run`.
+services:
+  atv-optimizer:
+    build: .
+    image: atv-optimizer:latest
+    # Host networking lets the script scan your LAN and reach the TV's
+    # wireless-debugging ports. Linux hosts only; see docs/DOCKER.md for macOS/Windows.
+    network_mode: host
+    stdin_open: true
+    tty: true
+    environment:
+      # ATVOPT_SUBNET: "192.168.1"          # skip auto-detect, scan this /24
+      # ATVOPT_CONNECT: "192.168.1.50"      # adb connect these before starting
+      TZ: ${TZ:-UTC}
+    volumes:
+      # adb keys (.android/), snapshots/, and apks/ for sideloading
+      - ./atvopt-data:/data
