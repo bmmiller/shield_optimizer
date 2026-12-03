@@ -169,6 +169,11 @@ export function installWebBridge(): void {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ cmd, args }),
       });
+      if (response.status === 401) {
+        // Signed out, or the password changed: back to the sign-in page.
+        window.location.href = "/login";
+        throw "Sign in again.";
+      }
       if (!response.ok) throw `The server answered HTTP ${response.status}.`;
       const result = (await response.json()) as { ok: boolean; value?: unknown; error?: unknown };
       if (!result.ok) throw result.error;

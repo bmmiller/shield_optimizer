@@ -10,7 +10,8 @@
 //! Configuration (environment):
 //!   ATVOPT_PORT      port to listen on (default 8080)
 //!   ATVOPT_HOST      address to bind (default 0.0.0.0)
-//!   ATVOPT_PASSWORD  require HTTP Basic auth with this password (any user name)
+//!   ATVOPT_PASSWORD  require this password: a sign-in page sets a session
+//!                    cookie (scripts may send it by HTTP Basic auth instead)
 //!   ATVOPT_UI_DIR    the built frontend (default ./build)
 //!   ATVOPT_IMAGE_VERSION  this build's own version (the Docker image's), shown
 //!                    in the log and /api/info. The UI shows the app's version.
@@ -54,6 +55,10 @@ struct Server {
     /// Progress messages from `tauri::ipc::Channel` arguments, as JSON text.
     channel: broadcast::Sender<String>,
     password: Option<String>,
+    /// The session cookie's value while `password` is set: HMAC-SHA256 of the
+    /// password under a key kept in the data folder, so sessions survive a
+    /// restart and end when the password changes.
+    session: Option<String>,
     /// Where uploads, download folders and the APK folder live.
     files_root: PathBuf,
     /// Paths `/api/download` may serve from.
@@ -135,6 +140,7 @@ async fn info(State(s): State<Arc<Server>>) -> Json<Value> {
     Json(json!({
         "version": atv_optimizer_lib::VERSION,
         "image_version": image_version(),
+        "auth": s.password.is_some(),
         "apk_dir": s.files_root.join("apks"),
     }))
 }
@@ -367,13 +373,25 @@ fn zip_dir_to(dir: &Path, out: &Path) -> std::io::Result<()> {
     zip.finish().map_err(std::io::Error::other)?.flush()
 }
 
-/// HTTP Basic auth when `ATVOPT_PASSWORD` is set. Any user name is accepted.
+const SESSION_COOKIE: &str = "atvopt_session";
+const LOGIN_PAGE: &str = include_str!("login.html");
+
+/// When `ATVOPT_PASSWORD` is set, every request needs the session cookie from
+/// the sign-in page, or the password by HTTP Basic auth (any user name, for
+/// scripts). Pages without one go to /login; API calls get 401. No
+/// `WWW-Authenticate` header, so browsers never show their own prompt.
 async fn require_password(State(s): State<Arc<Server>>, request: Request, next: Next) -> Response {
-    let Some(expected) = s.password.as_deref() else {
+    let (Some(expected), Some(session)) = (s.password.as_deref(), s.session.as_deref()) else {
         return next.run(request).await;
     };
-    let supplied = request
-        .headers()
+    let path = request.uri().path();
+    if matches!(path, "/login" | "/logout" | "/favicon.png") {
+        return next.run(request).await;
+    }
+    let headers = request.headers();
+    let by_cookie = cookie(headers, SESSION_COOKIE)
+        .is_some_and(|c| constant_time_eq(c.as_bytes(), session.as_bytes()));
+    let by_basic = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Basic "))
@@ -383,19 +401,126 @@ async fn require_password(State(s): State<Arc<Server>>, request: Request, next: 
                 .ok()
         })
         .and_then(|raw| String::from_utf8(raw).ok())
-        .and_then(|pair| pair.split_once(':').map(|(_, p)| p.to_string()));
-    match supplied {
-        Some(p) if constant_time_eq(p.as_bytes(), expected.as_bytes()) => next.run(request).await,
-        _ => (
-            StatusCode::UNAUTHORIZED,
-            [(
-                header::WWW_AUTHENTICATE,
-                "Basic realm=\"ATV Optimizer\", charset=\"UTF-8\"",
-            )],
-            "Password required.",
-        )
-            .into_response(),
+        .and_then(|pair| pair.split_once(':').map(|(_, p)| p.to_string()))
+        .is_some_and(|p| constant_time_eq(p.as_bytes(), expected.as_bytes()));
+    if by_cookie || by_basic {
+        let mut response = next.run(request).await;
+        // Pages must come back to the server each time, or a browser that
+        // signed out still shows the app from its cache.
+        let is_html = response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("text/html"));
+        if is_html {
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        }
+        response
+    } else if path.starts_with("/api/") {
+        (StatusCode::UNAUTHORIZED, "Sign in first.").into_response()
+    } else {
+        redirect("/login")
     }
+}
+
+fn cookie<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|pair| pair.trim().split_once('='))
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| v)
+}
+
+fn redirect(to: &str) -> Response {
+    (StatusCode::SEE_OTHER, [(header::LOCATION, to.to_string())]).into_response()
+}
+
+#[derive(Deserialize)]
+struct LoginQuery {
+    error: Option<String>,
+}
+
+async fn login_page(State(s): State<Arc<Server>>, Query(q): Query<LoginQuery>) -> Response {
+    if s.password.is_none() {
+        return redirect("/");
+    }
+    let error = if q.error.is_some() {
+        r#"<p class="error" role="alert">Wrong password.</p>"#
+    } else {
+        ""
+    };
+    (
+        [(header::CACHE_CONTROL, "no-store")],
+        axum::response::Html(LOGIN_PAGE.replace("<!--ERROR-->", error)),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct LoginForm {
+    password: String,
+}
+
+async fn login(State(s): State<Arc<Server>>, axum::Form(form): axum::Form<LoginForm>) -> Response {
+    let (Some(expected), Some(session)) = (s.password.as_deref(), s.session.as_deref()) else {
+        return redirect("/");
+    };
+    if !constant_time_eq(form.password.as_bytes(), expected.as_bytes()) {
+        // Slows down guessing.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        tracing::warn!("sign-in with a wrong password");
+        return redirect("/login?error=1");
+    }
+    let mut response = redirect("/");
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&format!(
+            "{SESSION_COOKIE}={session}; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000"
+        ))
+        .expect("cookie header"),
+    );
+    response
+}
+
+async fn logout() -> Response {
+    let mut response = redirect("/login");
+    response.headers_mut().insert(
+        header::SET_COOKIE,
+        HeaderValue::from_static("atvopt_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0"),
+    );
+    response
+}
+
+/// The session cookie's value for `password`: HMAC-SHA256 under a random key
+/// created once in the data folder.
+fn session_token(app_data: &Path, password: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let key_file = app_data.join("web-session.key");
+    let key = std::fs::read(&key_file)
+        .ok()
+        .filter(|k| k.len() == 32)
+        .unwrap_or_else(|| {
+            let mut key = vec![0u8; 32];
+            std::fs::File::open("/dev/urandom")
+                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut key))
+                .expect("read /dev/urandom");
+            if let Err(e) = std::fs::write(&key_file, &key) {
+                tracing::warn!("could not save {}: {e}", key_file.display());
+            }
+            key
+        });
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&key).expect("HMAC key");
+    mac.update(password.as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
@@ -493,6 +618,7 @@ fn main() {
     let server = Arc::new(Server {
         webview,
         channel: channel_tx,
+        session: password.as_deref().map(|p| session_token(&app_data, p)),
         password,
         files_root,
         download_roots,
@@ -504,6 +630,8 @@ fn main() {
     let router = Router::new()
         .route("/api/invoke", post(invoke))
         .route("/api/channel", get(channel_events))
+        .route("/login", get(login_page).post(login))
+        .route("/logout", get(logout).post(logout))
         .route("/api/info", get(info))
         .route("/api/upstream", get(upstream))
         .route(

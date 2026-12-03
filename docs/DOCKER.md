@@ -33,7 +33,7 @@ services:
 docker compose up -d
 ```
 
-Open `http://<docker-host>:8080`, enter any user name and the password, and use it like the
+Open `http://<docker-host>:8080`, sign in with the password, and use it like the
 desktop app: **Scan LAN**, **Add by IP** or **Pair PIN**, then pick a TV. The first time, the TV
 asks to allow debugging: tick **Always allow from this computer** and choose **Allow**. The key it
 remembers lives in `./atvopt-data`, so keep that folder.
@@ -55,7 +55,7 @@ docker run -d --name atv-optimizer --restart unless-stopped \
 | Variable | Default | What it does |
 |---|---|---|
 | `ATVOPT_PORT` | `8080` | Port the web UI listens on |
-| `ATVOPT_PASSWORD` | *(none)* | Require HTTP Basic auth with this password (any user name) |
+| `ATVOPT_PASSWORD` | *(none)* | Require this password to sign in (**Sign out** is in the header) |
 | `ATVOPT_HOST` | `0.0.0.0` | Address to listen on; `127.0.0.1` keeps it to the Docker host |
 | `ATV_OPTIMIZER_SUBNET` | *(auto)* | Subnet for Scan LAN's port sweep, e.g. `192.168.1` |
 | `TZ` | `UTC` | Time zone for log and snapshot timestamps |
@@ -86,7 +86,9 @@ the launcher, install APKs, and run shell commands from the Shell tab. So:
 
 - Set `ATVOPT_PASSWORD`, or bind to `127.0.0.1` and reach it through something you trust.
 - Don't expose the port to the internet. For remote access put it behind a VPN or a reverse
-  proxy with TLS. The built-in password uses HTTP Basic auth, which is only private over HTTPS.
+  proxy with TLS. The password and the sign-in cookie are only private over HTTPS.
+- Sign-ins last 30 days. Changing `ATVOPT_PASSWORD` signs everyone out. Scripts can send the
+  password by HTTP Basic auth (any user name) instead of signing in.
 
 ## Files
 

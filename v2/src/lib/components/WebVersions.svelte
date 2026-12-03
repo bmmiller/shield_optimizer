@@ -11,6 +11,7 @@
   }
 
   let webVersion = $state<string | null>(null);
+  let auth = $state(false);
   let upstream = $state<Upstream | null>(null);
   let failed = $state(false);
 
@@ -20,7 +21,10 @@
   onMount(() => {
     fetch("/api/info")
       .then((r) => r.json())
-      .then((info: { image_version?: string }) => (webVersion = info.image_version ?? null))
+      .then((info: { image_version?: string; auth?: boolean }) => {
+        webVersion = info.image_version ?? null;
+        auth = info.auth === true;
+      })
       .catch(() => {});
     fetch("/api/upstream")
       .then((r) => r.json())
@@ -49,6 +53,11 @@
 {:else}
   <span class="value">…</span>
 {/if}
+{#if auth}
+  <form class="signout" method="post" action="/logout">
+    <button type="submit">Sign out</button>
+  </form>
+{/if}
 
 <style>
   .label {
@@ -72,6 +81,11 @@
   }
   .current {
     color: #1e9b2e;
+  }
+  .signout button {
+    font-size: 0.85rem;
+    font-weight: 500;
+    padding: 0.2rem 0.6rem;
   }
   :global(:root[data-theme="light"]) .update {
     color: #c25e00;

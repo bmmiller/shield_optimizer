@@ -55,7 +55,7 @@ services:
 docker compose up -d
 ```
 
-Then open `http://<your-server>:8080` (any user name, your password). The first time you connect
+Then open `http://<your-server>:8080` and sign in with your password. The first time you connect
 to a TV, tick **Always allow from this computer** on the TV. Update with
 `docker compose pull && docker compose up -d`.
 
