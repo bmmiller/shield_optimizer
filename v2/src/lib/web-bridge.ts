@@ -12,6 +12,8 @@
 //
 // Wired in `+layout.ts` behind the flag; never part of a desktop build.
 
+import { installWebConfirm } from "./web-confirm";
+
 type Callback = (payload: unknown) => void;
 
 interface ServerInfo {
@@ -92,6 +94,7 @@ function pickAndUpload(options: OpenOptions): Promise<string | null> {
 }
 
 export function installWebBridge(): void {
+  installWebConfirm();
   const callbacks = new Map<number, Callback>();
   // Callback ids are per browser tab but channel messages are broadcast to
   // every tab, so each tab numbers from its own random base.

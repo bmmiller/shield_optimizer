@@ -1,0 +1,47 @@
+/* Web app only: the in-page confirmation dialog (web-confirm.ts), styled like
+   the app's own dialogs. */
+.web-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--scrim);
+}
+.web-confirm {
+  position: fixed;
+  z-index: 1001;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--bg-surface);
+  color: var(--fg-primary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+}
+.web-confirm h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.web-confirm p {
+  margin: 0;
+  color: var(--fg-secondary);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.web-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+.web-confirm-actions button {
+  min-width: 5.5rem;
+}
