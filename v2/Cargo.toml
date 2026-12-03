@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/direct-adb",
     "crates/e2e-server",
+    "crates/web-server",
     "src-tauri",
     "mobile/src-tauri",
     "mobile/tauri-plugin-atv-adb",

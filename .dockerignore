@@ -1,4 +1,11 @@
-# Build context is just the v1 script and the docker/ folder.
+# The image is built from v2/ alone.
 *
-!Shield-Optimizer.ps1
-!docker/
+!v2/
+v2/node_modules
+v2/**/node_modules
+v2/target
+v2/build
+v2/.svelte-kit
+v2/e2e/artifacts
+v2/mobile/src-tauri/gen
+v2/screenshots/frames

@@ -14,6 +14,9 @@ pub mod rename;
 pub mod session;
 pub use atv_optimizer_core::engine;
 
+/// The app's version, for hosts outside this crate (`crates/web-server`).
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -239,6 +242,22 @@ async fn default_state(
     let state = state
         .with_entitlement(Entitlement::Pro)
         .with_cast_names(Arc::new(atv_optimizer_core::net::CastNames::live()));
+    (state, control)
+}
+
+/// The desktop app's state, for a host that serves the command layer without
+/// a window (`crates/web-server`, the Docker web app): the same engines, app
+/// lists and known names as `run()`, with telemetry off.
+pub async fn headless_state(data_dir: PathBuf) -> (AppState, AdbEngineControl) {
+    let app_lists = loader::load_embedded_app_lists().unwrap_or_else(|e| {
+        tracing::error!(error = %e, "failed to load embedded app lists");
+        engine::AppListBundle::default()
+    });
+    let (state, control) = default_state(app_lists, data_dir).await;
+    let state = state
+        .with_known_names(loader::load_known_names())
+        .with_telemetry(Telemetry::disabled());
+    load_cached_support_rules(&state);
     (state, control)
 }
 

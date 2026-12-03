@@ -1,0 +1,508 @@
+//! ATV Optimizer as a web app: the desktop UI served to a browser, with every
+//! `invoke()` dispatched to the desktop app's real command layer.
+//!
+//! Commands go through `atv_optimizer_lib::invoke_handler`, the handler table
+//! the desktop app registers, on a Tauri `MockRuntime` app (no window or
+//! webview), with the same state the desktop app builds
+//! (`atv_optimizer_lib::headless_state`). The frontend side is
+//! `src/lib/web-bridge.ts`, built with `VITE_WEB=1`.
+//!
+//! Configuration (environment):
+//!   ATVOPT_PORT      port to listen on (default 8080)
+//!   ATVOPT_HOST      address to bind (default 0.0.0.0)
+//!   ATVOPT_PASSWORD  require HTTP Basic auth with this password (any user name)
+//!   ATVOPT_UI_DIR    the built frontend (default ./build)
+//!   XDG_DATA_HOME    data root: app data in ATVOptimizer/, plus apks/,
+//!                    uploads/ and downloads/ for files moved through the browser
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::{DefaultBodyLimit, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use base64::Engine as _;
+use futures_util::{Stream, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use tauri::ipc::InvokeResponseBody;
+use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
+use tauri::webview::InvokeRequest;
+use tauri::{Manager, WebviewWindowBuilder};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_util::io::ReaderStream;
+use tower_http::services::{ServeDir, ServeFile};
+
+use atv_optimizer_core::commands::AppState;
+use atv_optimizer_lib::commands::{adb_engine::AdbEngineControl, diagnostics, quit};
+
+type MockWebview = tauri::WebviewWindow<tauri::test::MockRuntime>;
+
+struct Server {
+    webview: MockWebview,
+    /// Progress messages from `tauri::ipc::Channel` arguments, as JSON text.
+    channel: broadcast::Sender<String>,
+    password: Option<String>,
+    /// Where uploads, download folders and the APK folder live.
+    files_root: PathBuf,
+    /// Paths `/api/download` may serve from.
+    download_roots: Vec<PathBuf>,
+    counter: AtomicU64,
+}
+
+/// Commands answered here instead of dispatched: they reach the host desktop
+/// or the self-updater, neither of which exists in a container.
+fn intercepted(cmd: &str) -> Option<Value> {
+    Some(match cmd {
+        // The image is updated by pulling a new one, not by the app.
+        "check_for_update" => json!({
+            "current": atv_optimizer_lib::VERSION,
+            "latest": null,
+            "update_available": false,
+            "url": "https://github.com/bryanroscoe/shield_optimizer/releases",
+            "current_notes": null,
+        }),
+        // "flatpak" makes the UI skip the self-updater entirely.
+        "update_channel" => json!("flatpak"),
+        "open_log_dir" | "open_local_network_settings" => Value::Null,
+        "local_network_access" => json!({"status": "not_applicable"}),
+        _ => return None,
+    })
+}
+
+#[derive(Deserialize)]
+struct InvokeBody {
+    cmd: String,
+    #[serde(default)]
+    args: Value,
+}
+
+async fn invoke(State(s): State<Arc<Server>>, Json(body): Json<InvokeBody>) -> Json<Value> {
+    if let Some(v) = intercepted(&body.cmd) {
+        return Json(json!({"ok": true, "value": v}));
+    }
+    let args = if body.args.is_null() {
+        json!({})
+    } else {
+        body.args
+    };
+    let request = InvokeRequest {
+        cmd: body.cmd.clone(),
+        callback: tauri::ipc::CallbackFn(0),
+        error: tauri::ipc::CallbackFn(1),
+        url: "tauri://localhost".parse().expect("static url"),
+        body: tauri::ipc::InvokeBody::Json(args),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.to_string(),
+    };
+    let webview = s.webview.clone();
+    let response = tokio::task::spawn_blocking(move || get_ipc_response(&webview, request)).await;
+    Json(match response {
+        Ok(Ok(body)) => {
+            json!({"ok": true, "value": body.deserialize::<Value>().unwrap_or(Value::Null)})
+        }
+        Ok(Err(error)) => json!({"ok": false, "error": error}),
+        Err(e) => {
+            tracing::error!(cmd = %body.cmd, error = %e, "command panicked");
+            json!({"ok": false, "error": format!("{} failed: {e}", body.cmd)})
+        }
+    })
+}
+
+/// Server-sent events carrying `Channel` messages: `{id, index, message}`.
+async fn channel_events(
+    State(s): State<Arc<Server>>,
+) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
+    let stream = BroadcastStream::new(s.channel.subscribe())
+        .filter_map(|m| async move { m.ok().map(|text| Ok(Event::default().data(text))) });
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
+async fn info(State(s): State<Arc<Server>>) -> Json<Value> {
+    Json(json!({
+        "version": atv_optimizer_lib::VERSION,
+        "apk_dir": s.files_root.join("apks"),
+    }))
+}
+
+/// Keeps a browser-supplied name to one plain path component.
+fn safe_name(name: &str) -> String {
+    let base = Path::new(name)
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n.to_string_lossy().to_string()),
+            _ => None,
+        })
+        .next_back()
+        .unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || c == '/' || c == '\\' {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        "file".into()
+    } else {
+        cleaned
+    }
+}
+
+impl Server {
+    /// A new, empty directory under `files_root/<kind>/`.
+    fn fresh_dir(&self, kind: &str) -> std::io::Result<PathBuf> {
+        let stamp = unix_seconds();
+        let n = self.counter.fetch_add(1, Ordering::Relaxed);
+        let dir = self.files_root.join(kind).join(format!("{stamp}-{n}"));
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    fn may_download(&self, path: &Path) -> bool {
+        self.download_roots
+            .iter()
+            .any(|root| path.starts_with(root))
+    }
+}
+
+fn unix_seconds() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    secs.to_string()
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    name: String,
+}
+
+/// Saves a file the browser picked; the app then works with its path.
+async fn upload(
+    State(s): State<Arc<Server>>,
+    Query(q): Query<UploadQuery>,
+    body: Body,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let err = |e: std::io::Error| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string());
+    let dir = s.fresh_dir("uploads").map_err(err)?;
+    let path = dir.join(safe_name(&q.name));
+    let mut file = tokio::fs::File::create(&path).await.map_err(err)?;
+    let mut stream = body.into_data_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk.map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+        file.write_all(&chunk).await.map_err(err)?;
+    }
+    file.flush().await.map_err(err)?;
+    Ok(Json(json!({"path": path})))
+}
+
+#[derive(Deserialize)]
+struct FolderQuery {
+    #[serde(default)]
+    kind: Option<String>,
+}
+
+/// An empty server folder standing in for a "choose a folder" dialog; the
+/// browser downloads what the command writes there.
+async fn folder(
+    State(s): State<Arc<Server>>,
+    Query(q): Query<FolderQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let kind = match q.kind.as_deref() {
+        Some("apks") => {
+            let dir = s.files_root.join("apks");
+            std::fs::create_dir_all(&dir)
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            return Ok(Json(json!({"path": dir})));
+        }
+        _ => "downloads",
+    };
+    let dir = s
+        .fresh_dir(kind)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(json!({"path": dir})))
+}
+
+#[derive(Deserialize)]
+struct DownloadQuery {
+    path: String,
+}
+
+/// Sends a file the app wrote, or a folder as a zip (a lone file in a folder
+/// is sent as itself).
+async fn download(
+    State(s): State<Arc<Server>>,
+    Query(q): Query<DownloadQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    let not_found = || (StatusCode::NOT_FOUND, "No such file.".to_string());
+    let mut path = std::fs::canonicalize(&q.path).map_err(|_| not_found())?;
+    if !s.may_download(&path) {
+        return Err((StatusCode::FORBIDDEN, "Outside the data folder.".into()));
+    }
+    if path.is_dir() {
+        let entries: Vec<PathBuf> = std::fs::read_dir(&path)
+            .map_err(|_| not_found())?
+            .flatten()
+            .map(|e| e.path())
+            .collect();
+        if entries.is_empty() {
+            return Err((StatusCode::NOT_FOUND, "The folder is empty.".into()));
+        }
+        path = if entries.len() == 1 && entries[0].is_file() {
+            entries[0].clone()
+        } else {
+            let dir = path.clone();
+            let zip_dir = s
+                .fresh_dir("zips")
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let name = format!(
+                "{}.zip",
+                safe_name(&dir.file_name().unwrap_or_default().to_string_lossy())
+            );
+            let out = zip_dir.join(name);
+            let target = out.clone();
+            tokio::task::spawn_blocking(move || zip_dir_to(&dir, &target))
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            out
+        };
+    }
+    let file = tokio::fs::File::open(&path)
+        .await
+        .map_err(|_| not_found())?;
+    let len = file.metadata().await.map(|m| m.len()).unwrap_or(0);
+    let name = safe_name(&path.file_name().unwrap_or_default().to_string_lossy());
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/octet-stream"),
+    );
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    let disposition = format!("attachment; filename=\"{}\"", name.replace('"', "_"));
+    if let Ok(v) = HeaderValue::from_str(&disposition) {
+        headers.insert(header::CONTENT_DISPOSITION, v);
+    }
+    Ok((headers, Body::from_stream(ReaderStream::new(file))).into_response())
+}
+
+fn zip_dir_to(dir: &Path, out: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    let file = std::fs::File::create(out)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .large_file(true);
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        for entry in std::fs::read_dir(&current)?.flatten() {
+            let path = entry.path();
+            let rel = path
+                .strip_prefix(dir)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .replace('\\', "/");
+            if path.is_dir() {
+                zip.add_directory(format!("{rel}/"), options)
+                    .map_err(std::io::Error::other)?;
+                stack.push(path);
+            } else {
+                zip.start_file(rel, options)
+                    .map_err(std::io::Error::other)?;
+                let mut src = std::fs::File::open(&path)?;
+                std::io::copy(&mut src, &mut zip)?;
+            }
+        }
+    }
+    zip.finish().map_err(std::io::Error::other)?.flush()
+}
+
+/// HTTP Basic auth when `ATVOPT_PASSWORD` is set. Any user name is accepted.
+async fn require_password(State(s): State<Arc<Server>>, request: Request, next: Next) -> Response {
+    let Some(expected) = s.password.as_deref() else {
+        return next.run(request).await;
+    };
+    let supplied = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Basic "))
+        .and_then(|b| {
+            base64::engine::general_purpose::STANDARD
+                .decode(b.trim())
+                .ok()
+        })
+        .and_then(|raw| String::from_utf8(raw).ok())
+        .and_then(|pair| pair.split_once(':').map(|(_, p)| p.to_string()));
+    match supplied {
+        Some(p) if constant_time_eq(p.as_bytes(), expected.as_bytes()) => next.run(request).await,
+        _ => (
+            StatusCode::UNAUTHORIZED,
+            [(
+                header::WWW_AUTHENTICATE,
+                "Basic realm=\"ATV Optimizer\", charset=\"UTF-8\"",
+            )],
+            "Password required.",
+        )
+            .into_response(),
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+fn env_or(name: &str, default: &str) -> String {
+    std::env::var(name)
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
+
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+        {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! { _ = ctrl_c => {}, _ = term => {} }
+}
+
+fn main() {
+    let port: u16 = env_or("ATVOPT_PORT", "8080").parse().unwrap_or_else(|_| {
+        eprintln!("ATVOPT_PORT must be a port number");
+        std::process::exit(2);
+    });
+    let host = env_or("ATVOPT_HOST", "0.0.0.0");
+    let ui_dir = PathBuf::from(env_or("ATVOPT_UI_DIR", "build"));
+    let password = std::env::var("ATVOPT_PASSWORD")
+        .ok()
+        .filter(|p| !p.is_empty());
+
+    let data_root = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from("data"));
+    let app_data = data_root.join("ATVOptimizer");
+    std::fs::create_dir_all(&app_data).expect("create the data folder");
+    atv_optimizer_lib::rename::set_session_data_dir(app_data.clone());
+    let files_root = data_root.clone();
+    for dir in ["apks", "uploads", "downloads"] {
+        let _ = std::fs::create_dir_all(files_root.join(dir));
+    }
+    // Zips are rebuilt on demand; earlier ones are dead weight.
+    let _ = std::fs::remove_dir_all(files_root.join("zips"));
+
+    let log_control = diagnostics::init_logging(&app_data);
+    if !ui_dir.join("index.html").is_file() {
+        tracing::error!(dir = %ui_dir.display(), "no built UI; set ATVOPT_UI_DIR");
+    }
+
+    let (state, engine_control): (AppState, AdbEngineControl) =
+        tauri::async_runtime::block_on(atv_optimizer_lib::headless_state(app_data.clone()));
+
+    let (channel_tx, _) = broadcast::channel::<String>(1024);
+    let intercept_tx = channel_tx.clone();
+    let app = mock_builder()
+        .manage(state)
+        .manage(log_control)
+        .manage(quit::AdbQuitControl::default())
+        .manage(engine_control)
+        .channel_interceptor(move |_webview, callback, index, body| {
+            let message = match body {
+                InvokeResponseBody::Json(text) => serde_json::from_str::<Value>(text)
+                    .unwrap_or_else(|_| Value::String(text.clone())),
+                InvokeResponseBody::Raw(bytes) => json!(bytes),
+            };
+            let _ = intercept_tx
+                .send(json!({"id": callback.0, "index": index, "message": message}).to_string());
+            true
+        })
+        .invoke_handler(atv_optimizer_lib::invoke_handler())
+        .build(mock_context(noop_assets()))
+        .expect("build the app");
+    let webview = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("create the command webview");
+
+    let mut download_roots = vec![std::fs::canonicalize(&data_root).unwrap_or(data_root.clone())];
+    if let Some(home) = dirs::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) {
+        download_roots.push(home);
+    }
+    let server = Arc::new(Server {
+        webview,
+        channel: channel_tx,
+        password,
+        files_root,
+        download_roots,
+        counter: AtomicU64::new(0),
+    });
+
+    let static_files = ServeDir::new(&ui_dir).fallback(ServeFile::new(ui_dir.join("index.html")));
+    let router = Router::new()
+        .route("/api/invoke", post(invoke))
+        .route("/api/channel", get(channel_events))
+        .route("/api/info", get(info))
+        .route(
+            "/api/upload",
+            post(upload).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/api/folder", post(folder))
+        .route("/api/download", get(download))
+        .fallback_service(static_files)
+        .layer(middleware::from_fn_with_state(
+            server.clone(),
+            require_password,
+        ))
+        .with_state(server.clone());
+
+    tauri::async_runtime::block_on(async move {
+        let listener = tokio::net::TcpListener::bind((host.as_str(), port))
+            .await
+            .unwrap_or_else(|e| {
+                eprintln!("can't listen on {host}:{port}: {e}");
+                std::process::exit(1);
+            });
+        let auth = if server.password.is_some() {
+            "password required"
+        } else {
+            "no password"
+        };
+        tracing::info!(%host, port, auth, "ATV Optimizer web app listening");
+        println!("ATV Optimizer web app listening on http://{host}:{port} ({auth})");
+        let _ = axum::serve(listener, router)
+            .with_graceful_shutdown(shutdown_signal())
+            .await;
+
+        // Same cleanup as quitting the desktop app.
+        let state = app.state::<AppState>();
+        let control = app.state::<quit::AdbQuitControl>();
+        let _ = tokio::time::timeout(
+            Duration::from_secs(10),
+            quit::stop_adb_server_on_quit(state.inner(), control.inner()),
+        )
+        .await;
+        app.state::<diagnostics::LogControl>().flush_and_close();
+    });
+}

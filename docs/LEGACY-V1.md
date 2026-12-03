@@ -63,16 +63,25 @@ pwsh ./Shield-Optimizer.ps1
 </details>
 
 <details>
-<summary><b>Docker (Linux, Raspberry Pi, NAS)</b></summary>
+<summary><b>Linux (Docker)</b></summary>
 
-A ready-made image bundles PowerShell 7 and adb:
+> The Docker image in this repository runs the desktop app as a web app, not this script: see
+> [DOCKER.md](DOCKER.md). To run the script in a container, use the steps below.
+
+> *Should work, but not verified end-to-end.* Based on the workflow @shawly reported in [#9](https://github.com/bryanroscoe/shield_optimizer/issues/9).
+
+`--network host` is required so the script can scan your LAN; `iproute2` is needed inside the container for auto-discovery.
 
 ```bash
-docker build -t atv-optimizer .
-docker run -it --rm --network host -v atvopt-data:/data atv-optimizer
+docker run -it --rm --network host mcr.microsoft.com/powershell:latest
+
+# Inside the container:
+apt-get update && apt-get install -y iproute2
+Invoke-WebRequest -Uri https://github.com/bryanroscoe/shield_optimizer/raw/refs/heads/main/Shield-Optimizer.ps1 -OutFile Shield-Optimizer.ps1
+./Shield-Optimizer.ps1
 ```
 
-Full guide, including Compose, options, and macOS/Windows notes: [DOCKER.md](DOCKER.md).
+> **Note:** `--network host` only works on native Linux. On Docker Desktop for macOS/Windows, auto-discovery won't see your LAN — install PowerShell natively or use **Connect IP**.
 </details>
 
 **Get the script:** download `Shield-Optimizer.ps1` from the

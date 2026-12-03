@@ -1,22 +1,23 @@
-# ATV Optimizer v1 in Docker.
+# ATV Optimizer web app.
 #
-#   docker compose build
-#   docker compose run --rm atv-optimizer
-#
-# `docker compose up` won't give you an interactive terminal; use `run`.
+#   docker compose up -d
+#   open http://<this-host>:8080   (or the port you set below)
 services:
   atv-optimizer:
+    image: ghcr.io/bmmiller/atv-optimizer:latest
     build: .
-    image: atv-optimizer:latest
-    # Host networking lets the script scan your LAN and reach the TV's
-    # wireless-debugging ports. Linux hosts only; see docs/DOCKER.md for macOS/Windows.
+    container_name: atv-optimizer
+    restart: unless-stopped
+    # Host networking lets the app find TVs on your LAN (mDNS + port scan) and
+    # reach their wireless-debugging ports. With it, `ports:` is ignored: the
+    # app listens on ATVOPT_PORT directly. Linux hosts only; see docs/DOCKER.md.
     network_mode: host
-    stdin_open: true
-    tty: true
     environment:
-      # ATVOPT_SUBNET: "192.168.1"          # skip auto-detect, scan this /24
-      # ATVOPT_CONNECT: "192.168.1.50"      # adb connect these before starting
-      TZ: ${TZ:-UTC}
+      ATVOPT_PORT: "8080"              # the port the web UI listens on
+      # ATVOPT_PASSWORD: "change-me"   # require a password (strongly recommended)
+      # ATVOPT_HOST: "0.0.0.0"         # bind address; 127.0.0.1 = this machine only
+      TZ: "UTC"
     volumes:
-      # adb keys (.android/), snapshots/, and apks/ for sideloading
+      # App data (snapshots, adb keys, logs), apks/ for sideloading,
+      # uploads/ and downloads/
       - ./atvopt-data:/data

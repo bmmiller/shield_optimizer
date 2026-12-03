@@ -454,6 +454,8 @@
           {:else if shell.rollingOutVersion}
             v{shell.rollingOutVersion} is out. Run flatpak update, or install the new .flatpak from the
             Releases page if you downloaded this one.
+          {:else if shell.updatesViaFlatpak && import.meta.env.VITE_WEB === "1"}
+            Update by pulling the new Docker image.
           {:else if shell.updatesViaFlatpak}
             Updates arrive through Flatpak.
             {shell.checkMessage}

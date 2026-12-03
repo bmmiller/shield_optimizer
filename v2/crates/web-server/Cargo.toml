@@ -1,0 +1,31 @@
+[package]
+name = "web-server"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Serves the desktop app's UI and real command layer over HTTP, for the Docker web app"
+
+# Its own crate, not a [[bin]] in src-tauri: the Tauri bundler packages every
+# binary target of the app crate.
+[[bin]]
+name = "atv-optimizer-web"
+path = "src/main.rs"
+
+[dependencies]
+atv-optimizer = { path = "../../src-tauri" }
+atv-optimizer-core = { path = "../core" }
+# `test` provides MockRuntime: the real invoke handler and managed state,
+# with no window or webview.
+tauri = { version = "2", features = ["test"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+tower-http = { version = "0.6", features = ["fs"] }
+tokio = { version = "1", features = ["net", "io-util", "macros", "rt-multi-thread", "sync", "time", "fs", "signal"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+dirs = "5"
+tracing = "0.1"

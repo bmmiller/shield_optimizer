@@ -18,3 +18,10 @@ if (import.meta.env.VITE_E2E === "1" && typeof window !== "undefined") {
   const { installE2EBridge } = await import("$lib/e2e-bridge");
   installE2EBridge();
 }
+
+// Web app mode (the Docker image): invoke() goes to `crates/web-server`, which
+// runs the real command layer for a browser. See docs/DOCKER.md.
+if (import.meta.env.VITE_WEB === "1" && typeof window !== "undefined") {
+  const { installWebBridge } = await import("$lib/web-bridge");
+  installWebBridge();
+}

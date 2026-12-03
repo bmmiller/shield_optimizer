@@ -7,6 +7,10 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(async () => ({
   plugins: [sveltekit()],
 
+  // The web app (VITE_WEB=1, the Docker image) installs its bridge with a
+  // top-level await, which needs ES2022 (Chrome/Edge 89+, Firefox 89+, Safari 15+).
+  build: process.env.VITE_WEB === "1" ? { target: "es2022" } : undefined,
+
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
   // 1. prevent Vite from obscuring rust errors

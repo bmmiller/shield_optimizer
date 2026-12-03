@@ -1,70 +1,82 @@
-# syntax=docker/dockerfile:1
+# syntax=docker/dockerfile:1.7
 #
-# ATV Optimizer v1 (Shield-Optimizer.ps1) in a container.
+# ATV Optimizer as a web app: the desktop app's interface, served to your
+# browser, driving the desktop app's real Rust command layer
+# (v2/crates/web-server). See docs/DOCKER.md.
 #
-# Ubuntu 24.04 + PowerShell 7 LTS + adb (from Ubuntu's `adb` package, which is
-# multi-arch, so this image builds for linux/amd64 and linux/arm64 alike).
+#   docker compose up -d        then open http://<host>:<ATVOPT_PORT>
 #
-# Build:  docker build -t atv-optimizer .
-# Run:    docker run -it --rm --network host -v atvopt-data:/data atv-optimizer
-#
-# See docs/DOCKER.md for details.
+# Builds for linux/amd64 and linux/arm64.
 
 ARG BASE_IMAGE=ubuntu:24.04
-FROM ${BASE_IMAGE}
+ARG NODE_IMAGE=node:22-bookworm-slim
 
-ARG PWSH_VERSION=7.6.10
-ARG TARGETARCH
+# --- 1. The interface, built in web mode ------------------------------------
+FROM ${NODE_IMAGE} AS ui
+WORKDIR /src/v2
+COPY v2/package.json v2/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY v2/ ./
+RUN VITE_WEB=1 npm run build
 
+# --- 2. The server -------------------------------------------------------------
+FROM ${BASE_IMAGE} AS server
 ENV DEBIAN_FRONTEND=noninteractive \
-    # Keep adb keys (~/.android) and snapshots on the /data volume so the TV
-    # doesn't ask "Allow USB debugging?" again on every run.
-    HOME=/data \
-    POWERSHELL_TELEMETRY_OPTOUT=1 \
-    POWERSHELL_UPDATECHECK=Off \
-    DOTNET_CLI_TELEMETRY_OPTOUT=1 \
-    # Own adb server port: with --network host, the default 5037 would reuse an adb
-    # server already running on the host, with the host's keys instead of /data's.
-    ANDROID_ADB_SERVER_PORT=5038 \
-    TERM=xterm-256color \
-    LANG=C.UTF-8 \
-    LC_ALL=C.UTF-8
-
-# adb       - talks to the TV (`adb pair` needs >= 30; Ubuntu 24.04 ships 34)
-# iproute2  - `ip route`, used to auto-detect the LAN subnet for scanning
-# procps    - `pkill`, used by the script to restart a wedged adb server
-# libicu74, ca-certificates, curl - PowerShell runtime deps / download
+    RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:$PATH
+# The tauri crate's build script links GTK and WebKitGTK even for a windowless build.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      adb iproute2 procps ca-certificates curl libicu74 less \
+      ca-certificates curl build-essential pkg-config \
+      libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL -o /tmp/rustup-init \
+      "https://static.rust-lang.org/rustup/dist/$(uname -m)-unknown-linux-gnu/rustup-init" \
+ && chmod +x /tmp/rustup-init \
+ && /tmp/rustup-init -y --profile minimal --default-toolchain stable --no-modify-path \
+ && rm /tmp/rustup-init \
+ && cargo --version
+WORKDIR /src/v2
+COPY v2/ ./
+# The desktop crate embeds the built interface at compile time.
+COPY --from=ui /src/v2/build ./build
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/v2/target \
+    cargo build --release --locked -p web-server \
+ && cp target/release/atv-optimizer-web /usr/local/bin/
+
+# --- 3. Runtime -------------------------------------------------------------------
+FROM ${BASE_IMAGE}
+ENV DEBIAN_FRONTEND=noninteractive
+# libgtk-3-0t64: linked by the tauri crate, never opens a window.
+# adb: the "Google platform-tools" engine in Settings › ADB (the default
+#      built-in engine needs no binary).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates libgtk-3-0t64 adb tini \
  && rm -rf /var/lib/apt/lists/*
 
-RUN set -eux; \
-    case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
-      amd64) arch=x64 ;; \
-      arm64) arch=arm64 ;; \
-      arm)   arch=arm32 ;; \
-      *) echo "unsupported arch: ${TARGETARCH}" >&2; exit 1 ;; \
-    esac; \
-    curl -fsSL -o /tmp/pwsh.tar.gz \
-      "https://github.com/PowerShell/PowerShell/releases/download/v${PWSH_VERSION}/powershell-${PWSH_VERSION}-linux-${arch}.tar.gz"; \
-    mkdir -p /opt/microsoft/powershell/7; \
-    tar -xzf /tmp/pwsh.tar.gz -C /opt/microsoft/powershell/7; \
-    chmod +x /opt/microsoft/powershell/7/pwsh; \
-    ln -s /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh; \
-    rm /tmp/pwsh.tar.gz; \
-    pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'; \
-    adb version
+COPY --from=server /usr/local/bin/atv-optimizer-web /usr/local/bin/atv-optimizer-web
+COPY --from=ui /src/v2/build /app/ui
 
-WORKDIR /app
-COPY Shield-Optimizer.ps1 /app/Shield-Optimizer.ps1
-COPY docker/entrypoint.sh /usr/local/bin/atv-optimizer
+ENV HOME=/data \
+    XDG_DATA_HOME=/data \
+    ATVOPT_UI_DIR=/app/ui \
+    ATVOPT_HOST=0.0.0.0 \
+    ATVOPT_PORT=8080 \
+    ATV_OPTIMIZER_ADB=/usr/bin/adb \
+    # Own adb server port: with host networking, the default 5037 would reuse
+    # an adb server already running on the host, with the host's key.
+    ANDROID_ADB_SERVER_PORT=5038 \
+    RUST_LOG=info
 
-# The script writes snapshots next to itself; point that at the volume.
-RUN chmod +x /usr/local/bin/atv-optimizer \
- && ln -s /data/snapshots /app/snapshots
-
+# App data (snapshots, keys, logs) in /data/ATVOptimizer; apks/, uploads/ and
+# downloads/ beside it.
 VOLUME ["/data"]
-WORKDIR /data
+EXPOSE 8080
 
-ENTRYPOINT ["atv-optimizer"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD bash -c ': > /dev/tcp/127.0.0.1/${ATVOPT_PORT}' 2>/dev/null || exit 1
+
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["atv-optimizer-web"]

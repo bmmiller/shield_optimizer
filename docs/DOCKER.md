@@ -1,94 +1,159 @@
-# Running ATV Optimizer v1 in Docker
+# Running ATV Optimizer in Docker (web app)
 
-The [v1 PowerShell tool](LEGACY-V1.md) ships as a container image with PowerShell 7 LTS, `adb`
-and everything the script needs. Nothing to install on the host but Docker. Images are built for
-`linux/amd64` and `linux/arm64` (Raspberry Pi 4/5, Apple Silicon).
+The Docker image runs the ATV Optimizer desktop app as a **web app**: you open it in a browser on
+any computer, phone or tablet, and the container does the work. It's the same interface and the
+same Rust command layer as the desktop app (devices, health, debloat, optimize, launchers,
+snapshots, sideloading, files, remote, shell). Only the window is replaced by a browser tab.
 
-Set up wireless debugging on the TV first: see [Before you start](../README.md#before-you-start).
+Images are built for `linux/amd64` and `linux/arm64` (Raspberry Pi 4/5, most NAS boxes).
 
-## Quick start
+Set up network or wireless debugging on the TV first: see
+[Before you start](../README.md#before-you-start).
 
-```bash
-# Pull the published image (or build it yourself: see below)
-docker pull ghcr.io/bmmiller/atv-optimizer:latest
+## Quick start (Docker Compose)
 
-docker run -it --rm --network host \
+`docker-compose.yml`:
+
+```yaml
+services:
+  atv-optimizer:
+    image: ghcr.io/bmmiller/atv-optimizer:latest
+    container_name: atv-optimizer
+    restart: unless-stopped
+    network_mode: host                 # find TVs on the LAN; see "Networking"
+    environment:
+      ATVOPT_PORT: "8080"              # the port the web UI listens on
+      ATVOPT_PASSWORD: "change-me"     # require a password (recommended)
+      TZ: "America/New_York"
+    volumes:
+      - ./atvopt-data:/data
+```
+
+```sh
+docker compose up -d
+```
+
+Open `http://<docker-host>:8080`, enter any user name and the password, and use it like the
+desktop app: **Scan LAN**, **Add by IP** or **Pair PIN**, then pick a TV. The first time, the TV
+asks to allow debugging: tick **Always allow from this computer** and choose **Allow**. The key it
+remembers lives in `./atvopt-data`, so keep that folder.
+
+Update with `docker compose pull && docker compose up -d`.
+
+## Without Compose
+
+```sh
+docker run -d --name atv-optimizer --restart unless-stopped \
+  --network host \
+  -e ATVOPT_PORT=8080 -e ATVOPT_PASSWORD=change-me \
   -v atvopt-data:/data \
   ghcr.io/bmmiller/atv-optimizer:latest
 ```
 
+## Settings
 
-- `-it` is required: the tool is an interactive terminal UI.
-- `--network host` lets it auto-detect your subnet and scan the LAN for TVs.
-- `-v atvopt-data:/data` keeps the adb key, so the TV's **"Allow debugging?"** prompt (tick
-  *Always allow from this computer*) only shows up once, not every run.
-
-## Build it yourself
-
-```bash
-git clone https://github.com/bmmiller/shield_optimizer
-cd shield_optimizer
-docker build -t atv-optimizer .
-docker run -it --rm --network host -v atvopt-data:/data atv-optimizer
-```
-
-Or with Compose (keeps data in `./atvopt-data`):
-
-```bash
-docker compose build
-docker compose run --rm atv-optimizer
-```
-
-Use `docker compose run`, not `up`: `up` doesn't attach an interactive terminal.
-
-## Options
-
-| Environment variable | Example | What it does |
+| Variable | Default | What it does |
 |---|---|---|
-| `ATVOPT_SUBNET` | `192.168.1` | Scan this /24 instead of auto-detecting (same as `-Subnet`) |
-| `ATVOPT_CONNECT` | `192.168.1.50 192.168.1.51:5555` | `adb connect` these before the menu opens |
+| `ATVOPT_PORT` | `8080` | Port the web UI listens on |
+| `ATVOPT_PASSWORD` | *(none)* | Require HTTP Basic auth with this password (any user name) |
+| `ATVOPT_HOST` | `0.0.0.0` | Address to listen on; `127.0.0.1` keeps it to the Docker host |
+| `ATV_OPTIMIZER_SUBNET` | *(auto)* | Subnet for Scan LAN's port sweep, e.g. `192.168.1` |
+| `TZ` | `UTC` | Time zone for log and snapshot timestamps |
+| `RUST_LOG` | `info` | Log detail on the container's output (`debug` for more) |
 
-Script flags pass straight through:
+## Networking
 
-```bash
-docker run -it --rm --network host -v atvopt-data:/data atv-optimizer -Subnet 10.0.0 -LightMode
+**Use `network_mode: host` (Linux).** Scan LAN finds TVs by mDNS and by sweeping your subnet, and
+both need the container on your LAN. With host networking Docker ignores `ports:`, so set the
+port with `ATVOPT_PORT`.
+
+**Bridge networking** works if you add TVs yourself with **Add by IP** / **Pair PIN** (outgoing
+connections to the TV are fine), but Scan LAN won't find anything:
+
+```yaml
+    ports:
+      - "8080:8080"
+    # no network_mode
 ```
 
-Other entry points:
+On **Docker Desktop (macOS/Windows)** host networking doesn't reach your LAN the same way; use
+bridge networking and Add by IP, or run the desktop app instead.
 
-```bash
-docker run -it --rm --network host -v atvopt-data:/data atv-optimizer adb devices   # plain adb
-docker run -it --rm --network host -v atvopt-data:/data atv-optimizer bash          # a shell
-```
+## Security
 
-## What lives in `/data`
+Anyone who can open the page can do anything the app can do to your TVs: disable apps, change
+the launcher, install APKs, and run shell commands from the Shell tab. So:
+
+- Set `ATVOPT_PASSWORD`, or bind to `127.0.0.1` and reach it through something you trust.
+- Don't expose the port to the internet. For remote access put it behind a VPN or a reverse
+  proxy with TLS. The built-in password uses HTTP Basic auth, which is only private over HTTPS.
+
+## Files
+
+Everything lives in the `/data` volume:
 
 | Path | Contents |
 |---|---|
-| `/data/.android/` | adb key pair. Delete it and every TV asks to authorize again. The container runs its own adb server on port 5038, so an adb already running on the host (port 5037) is left alone |
-| `/data/snapshots/` | Device snapshots the tool saves before changes, for restore |
-| `/data/apks/` | Put APKs here to sideload; at the *APK Path* prompt enter `/data/apks/name.apk` |
+| `/data/ATVOptimizer/` | App data: snapshots, the built-in ADB key, settings, logs |
+| `/data/.android/` | Key for the Google platform-tools engine (Settings › ADB) |
+| `/data/apks/` | APK folder: **Sideload › Choose folder** lists the APKs here |
+| `/data/uploads/` | Files you pick in the browser (APKs, files to push to the TV) |
+| `/data/downloads/` | Files pulled from the TV and app backups, before your browser downloads them |
 
-With a named volume, copy APKs in with
-`docker run --rm -v atvopt-data:/data -v "$PWD":/src alpine cp /src/app.apk /data/apks/`, or use a
-bind mount (`-v "$PWD/atvopt-data:/data"`, which is what the Compose file does).
+How the desktop app's file dialogs work in the browser:
 
-## macOS and Windows (Docker Desktop)
+- **Picking a file** (an APK to sideload, a file to upload to the TV) opens your browser's file
+  picker and uploads the file to the container.
+- **Picking a folder to save into** (Files › Download, app backups) saves into a new folder under
+  `/data/downloads/`, then your browser downloads the result: the file itself, or a `.zip` when
+  there's more than one.
+- **Sideload › Choose folder** uses `/data/apks/`. Copy APKs there to sideload several at once.
+- **Show screenshot / reveal in folder** downloads the file.
 
-Docker Desktop runs containers in a VM, so `--network host` doesn't put the container on your LAN
-the way it does on Linux. Outbound connections to the TV still work, so either:
+`uploads/` and `downloads/` aren't cleaned up automatically; delete old ones whenever you like.
 
-- set the subnet: `docker run -it --rm -e ATVOPT_SUBNET=192.168.1 -v atvopt-data:/data atv-optimizer`
-- or skip scanning and use **[C]onnect IP** / **[P]air Device (PIN)**, or `-e ATVOPT_CONNECT=<tv-ip>`
+## Differences from the desktop app
 
-On those platforms, running the script natively with `pwsh` (see [LEGACY-V1.md](LEGACY-V1.md)) is
-usually simpler.
+- No auto-update: pull a new image instead. Settings says so in the Updates section.
+- No drag and drop of files onto the window; use the pickers.
+- **Open log folder** does nothing; the logs are in `/data/ATVOptimizer/logs/`, and the container
+  output (`docker logs atv-optimizer`) has the same lines.
+- No anonymous error reports are sent (the image is built without a report endpoint).
+- USB-connected TVs aren't supported unless you pass the USB device through to the container and
+  switch Settings › ADB to Google platform-tools.
+
+## Building the image yourself
+
+```sh
+git clone https://github.com/bmmiller/shield_optimizer
+cd shield_optimizer
+docker compose build        # or: docker build -t atv-optimizer .
+docker compose up -d
+```
+
+The build compiles the Rust backend, so allow 10-20 minutes and a few GB of disk the first time.
 
 ## Troubleshooting
 
-- **"ATV Optimizer is interactive: run the container with -it"**: add `-it`.
-- **No devices found**: check *Wireless/Network debugging* is on, the TV and Docker host are on the
-  same network, and try `ATVOPT_SUBNET` or *Connect IP*. Android 11+ Google TV devices need
-  *Pair Device (PIN)* first.
-- **TV keeps asking to allow debugging**: you're not keeping `/data` between runs; add the `-v`.
-- **Stuck adb**: use *Rest[a]rt ADB* in the main menu.
+- **Scan LAN finds nothing**: use host networking (above), check debugging is on, or use Add by
+  IP. Newer Google TV devices need **Pair PIN** first.
+- **The TV asks to allow debugging every time**: `/data` isn't persisted; mount a volume.
+- **Port already in use**: change `ATVOPT_PORT`.
+- **Logs**: `docker logs atv-optimizer`, or the files in `atvopt-data/ATVOptimizer/logs/`.
+
+## How it works
+
+`v2/crates/web-server` builds the desktop app's command layer (`atv_optimizer_lib::invoke_handler`,
+with the state from `atv_optimizer_lib::headless_state`) on Tauri's windowless runtime and serves
+it over HTTP next to the built interface. The interface is built with `VITE_WEB=1`, which installs
+`v2/src/lib/web-bridge.ts`: every command goes to `POST /api/invoke`, progress messages come back
+as server-sent events from `/api/channel`, and the desktop file dialogs become uploads and
+downloads (`/api/upload`, `/api/folder`, `/api/download`, confined to the data folder).
+
+To run it outside Docker for development:
+
+```sh
+cd v2
+VITE_WEB=1 npm run build
+cargo run -p web-server          # http://localhost:8080, data in ~/.local/share
+```
