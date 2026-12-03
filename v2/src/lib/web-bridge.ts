@@ -143,10 +143,10 @@ export function installWebBridge(): void {
         return null;
       case "plugin:dialog|message":
       case "plugin:dialog|ask":
-      case "plugin:dialog|confirm": {
-        const message = String(args.message ?? "");
-        return window.confirm(message) ? "Ok" : "Cancel";
-      }
+      case "plugin:dialog|confirm":
+        // Unused here: outside Tauri, $lib/confirm asks with the browser's own
+        // dialog. Should anything ask through the plugin, the safe answer is no.
+        return "Cancel";
       case "plugin:opener|open_url": {
         const url = String(args.url ?? "");
         if (/^https?:\/\//i.test(url) || url.startsWith("mailto:"))
