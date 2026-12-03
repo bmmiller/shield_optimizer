@@ -85,6 +85,83 @@ Choose the newest stable `v2-*` desktop release; `v0.*` releases contain the leg
 | macOS | `_universal.dmg` (Apple Silicon + Intel) |
 | Linux | `.AppImage`, `.deb`, `.rpm`, or `_x86_64.flatpak` |
 
+### Docker (Linux servers, Raspberry Pi, NAS)
+
+For a headless box there's a container image of the terminal version of the tool (the
+[legacy PowerShell script](docs/LEGACY-V1.md), with the same debloat, optimize, launcher and
+restore features in a text menu). It bundles PowerShell 7 and `adb`, runs on `linux/amd64` and
+`linux/arm64`, and needs nothing on the host but Docker.
+
+**1. Turn on network debugging on the TV** (see [Before you start](#before-you-start)).
+
+**2. Run it:**
+
+```sh
+docker run -it --rm --network host \
+  -v atvopt-data:/data \
+  ghcr.io/bmmiller/atv-optimizer:latest
+```
+
+- `-it` is required: it's an interactive menu.
+- `--network host` lets it find your TV by scanning the local network.
+- `-v atvopt-data:/data` keeps the adb key, so the TV only asks **Allow debugging?** once. Tick
+  **Always allow from this computer** when it does.
+
+**3. In the menu**, choose **[S]can Network**, or **[C]onnect IP** if you know the TV's
+address. Newer Google TV devices (Android 11+) need **[P]air Device (PIN)** first. Then pick the
+TV to debloat, optimize, change the launcher or restore.
+
+#### Docker Compose
+
+Save this as `docker-compose.yml`:
+
+```yaml
+services:
+  atv-optimizer:
+    image: ghcr.io/bmmiller/atv-optimizer:latest
+    container_name: atv-optimizer
+    network_mode: host        # needed to scan the LAN for TVs (Linux hosts)
+    stdin_open: true          # interactive menu
+    tty: true
+    environment:
+      TZ: America/New_York
+      # ATVOPT_SUBNET: "192.168.1"              # scan this /24 instead of auto-detecting
+      # ATVOPT_CONNECT: "192.168.1.50 192.168.1.51:5555"  # adb connect these at startup
+    volumes:
+      - ./atvopt-data:/data   # adb key, snapshots/, apks/ (for sideloading)
+```
+
+Then start it with `run`, not `up`, because `up` doesn't attach your keyboard to the menu:
+
+```sh
+docker compose pull
+docker compose run --rm atv-optimizer
+```
+
+To sideload an app, put the APK in `./atvopt-data/apks/` and enter `/data/apks/<name>.apk` at the
+APK path prompt. Update with `docker compose pull`.
+
+#### Options and other commands
+
+| Setting | Example | What it does |
+|---|---|---|
+| `ATVOPT_SUBNET` | `192.168.1` | Scan this subnet instead of auto-detecting it |
+| `ATVOPT_CONNECT` | `192.168.1.50` | `adb connect` these addresses (space-separated) before the menu opens |
+| Script flags | `-LightMode`, `-Subnet 10.0.0` | Added after the image name, passed straight to the script |
+
+```sh
+# Plain adb against the same key and volume
+docker run -it --rm --network host -v atvopt-data:/data ghcr.io/bmmiller/atv-optimizer adb devices
+
+# Build the image yourself instead of pulling it
+git clone https://github.com/bmmiller/shield_optimizer && cd shield_optimizer
+docker build -t atv-optimizer .
+```
+
+On macOS and Windows, Docker Desktop's `--network host` doesn't put the container on your LAN, so
+set `ATVOPT_SUBNET` or use **[C]onnect IP**. More detail and troubleshooting:
+[docs/DOCKER.md](docs/DOCKER.md).
+
 ### First launch
 
 The builds aren't code-signed yet, so your OS may warn you the first time you open the app. You
@@ -285,8 +362,9 @@ public.
 
 This project started as a PowerShell script, `Shield-Optimizer.ps1`. It's now **legacy**: it still
 works and still gets fixes for serious bugs, but new features only go into the desktop app. If you
-need a terminal tool for scripting, a headless box or Docker, see
-**[docs/LEGACY-V1.md](docs/LEGACY-V1.md)** for setup and usage.
+need a terminal tool for scripting or a headless box, see
+**[docs/LEGACY-V1.md](docs/LEGACY-V1.md)** for setup and usage. To run it in a container, see
+[Docker](#docker-linux-servers-raspberry-pi-nas).
 
 ## Contributing
 
