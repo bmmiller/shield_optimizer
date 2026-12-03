@@ -10,14 +10,13 @@ Set up wireless debugging on the TV first: see [Before you start](../README.md#b
 
 ```bash
 # Pull the published image (or build it yourself: see below)
-docker pull ghcr.io/<owner>/atv-optimizer:latest
+docker pull ghcr.io/bmmiller/atv-optimizer:latest
 
 docker run -it --rm --network host \
   -v atvopt-data:/data \
-  ghcr.io/<owner>/atv-optimizer:latest
+  ghcr.io/bmmiller/atv-optimizer:latest
 ```
 
-Replace `<owner>` with the GitHub account that publishes the image (the fork's owner).
 
 - `-it` is required: the tool is an interactive terminal UI.
 - `--network host` lets it auto-detect your subnet and scan the LAN for TVs.
@@ -27,7 +26,7 @@ Replace `<owner>` with the GitHub account that publishes the image (the fork's o
 ## Build it yourself
 
 ```bash
-git clone https://github.com/<owner>/shield_optimizer
+git clone https://github.com/bmmiller/shield_optimizer
 cd shield_optimizer
 docker build -t atv-optimizer .
 docker run -it --rm --network host -v atvopt-data:/data atv-optimizer
@@ -66,7 +65,7 @@ docker run -it --rm --network host -v atvopt-data:/data atv-optimizer bash      
 
 | Path | Contents |
 |---|---|
-| `/data/.android/` | adb key pair. Delete it and every TV asks to authorize again |
+| `/data/.android/` | adb key pair. Delete it and every TV asks to authorize again. The container runs its own adb server on port 5038, so an adb already running on the host (port 5037) is left alone |
 | `/data/snapshots/` | Device snapshots the tool saves before changes, for restore |
 | `/data/apks/` | Put APKs here to sideload; at the *APK Path* prompt enter `/data/apks/name.apk` |
 

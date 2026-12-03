@@ -23,6 +23,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     POWERSHELL_TELEMETRY_OPTOUT=1 \
     POWERSHELL_UPDATECHECK=Off \
     DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    # Own adb server port: with --network host, the default 5037 would reuse an adb
+    # server already running on the host, with the host's keys instead of /data's.
+    ANDROID_ADB_SERVER_PORT=5038 \
     TERM=xterm-256color \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8
