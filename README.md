@@ -6,22 +6,6 @@ No computer needed.
 Works on **Nvidia Shield TV, Onn 4K Pro, Chromecast with Google TV, Google TV Streamer** and other
 Android TV devices. The mobile app does not support Fire TV.
 
-## TL;DR — get the mobile app
-
-**[ATV Optimizer for Android](#atv-optimizer-for-android)** lets you manage your TV over Wi-Fi
-from an Android phone or tablet. To join the Google Play closed test, use the **same Google
-account** for all three steps:
-
-1. **[Join the tester group](https://groups.google.com/g/atv-optimizer-testers)** — click **Join group**.
-2. **[Opt in to the test](https://play.google.com/apps/testing/com.atvoptimizer.mobile)** — click **Become a tester**.
-3. **[Install from Google Play](https://play.google.com/store/apps/details?id=com.atvoptimizer.mobile)** on your Android phone or tablet.
-
-Please stay opted in for at least **14 consecutive days**. For TV setup and what to try, see the
-**[tester guide](https://bryanroscoe.com/atv-optimizer/testing/)**.
-
-Prefer a computer? The **[free desktop app for macOS, Windows and Linux](#atv-optimizer-for-desktop)**
-is available too.
-
 ## ATV Optimizer for Android
 
 This fork is for the Docker web app only. For the Android app, see the original project:
